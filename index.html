@@ -275,6 +275,9 @@ button.row .t2{white-space:normal}
 .stipd{background:var(--bg);padding-left:14px}
 .srow{display:flex;justify-content:space-between;padding:7px 0;font-size:14.5px;border-top:1px solid var(--line)}.srow:first-child{border-top:0}
 .srow.tot{font-weight:650}.srow small{font-size:12px;margin-left:6px}
+
+.row.ric[data-ricmod]{cursor:pointer}.row.ric[data-ricmod]:active{background:var(--chip)}
+.vedi.danger{color:var(--neg);background:none;border:1px solid var(--line);border-radius:12px;padding:12px;width:100%;font-weight:500}
 </style>
 </head>
 <body>
@@ -895,13 +898,14 @@ function renderRic(){
     const fit = {imp:s.imp, perc:s.perc, segno:(s.cat === 'Stipendio' && s.sub === 'Trattenute') ? -1 : segno};
     const v = valore(fit);
     const t2 = [s.sub && s.sub !== 'Generica' ? esc(s.sub) : '', s.nota ? esc(s.nota) : ''].filter(Boolean).join(' · ');
-    return '<div class="row ric"><div class="ico' + (v > 0 ? ' in' : '') + '">' + icona({cat:s.cat, sub:s.sub, segno:v}) + '</div>' +
+    return '<div class="row ric"' + (s.stato === 'Attiva' ? ' data-ricmod="' + esc(s.id) + '"' : '') + '><div class="ico' + (v > 0 ? ' in' : '') + '">' + icona({cat:s.cat, sub:s.sub, segno:v}) + '</div>' +
       '<div class="txt"><div class="t1">' + esc(s.cat) + '</div>' + (t2 ? '<div class="t2">' + t2 + '</div>' : '') +
       '<div class="meta">⟳ ' + esc(s.freq) + (s.stato !== 'Attiva' ? ' · ' + esc(s.stato.toLowerCase()) : '') + '<br>' +
       (prossima[s.id] ? 'Prossima <b>' + fmtBreve(prossima[s.id]) + '</b> · ' : '') + 'Fine <b>' + (s.fine ? fmtBreve(s.fine) : 'mai') + '</b></div></div>' +
       '<div class="amt"><div class="v num ' + (v < 0 ? 'neg' : 'pos') + '">' + eur(v) + '</div>' + (s.perc > 0 && s.perc < 1 ? '<div class="s">' + Math.round(s.perc * 100) + '%</div>' : '') + '</div></div>';
   };
   $('#ricBody').innerHTML = (att.length ? '<div class="sec">Attive · ' + att.length + '</div><div class="group">' + att.map(card).join('') + '</div>' : '<div class="empty">Nessuna ricorrenza attiva.<br>Le crei dal comando Spesa scegliendo una frequenza.</div>') +
+    (att.length ? '<div class="hint" style="margin:10px 16px">Tocca una ricorrenza per modificarla o interromperla.</div>' : '') +
     (alt.length ? '<div class="sec">Chiuse o concluse</div><div class="group">' + alt.map(card).join('') + '</div>' : '');
 }
 
@@ -956,6 +960,27 @@ function apriNuovo(tipo){
   $('#newTitle').textContent = 'Nuovo movimento'; renderNuovo(); apri('#scrNew');
   const im = $('#fImp'); if (im) { im.focus({ preventScroll:true }); setTimeout(() => { if (document.activeElement !== im && $('#scrNew').classList.contains('open')) im.focus({ preventScroll:true }); }, 320); }
 }
+/** Modifica di una ricorrenza: stesso modulo del nuovo movimento, precompilato. Al salvataggio le occorrenze
+ *  ancora pianificate della serie vengono annullate e la serie riparte con i nuovi dati dalla data scelta. */
+function apriModRic(id){
+  const s = S.serie[id];
+  if (!s) return;
+  if (!S.liste) { toast('Scarico categorie e preferiti…'); caricaListe(); return; }
+  const fut = S.righe.filter(r => r.serie === id && r.stato === 'Pianificata').sort((a, b) => a.data < b.data ? -1 : 1);
+  if (!fut.length) { toast('Questa ricorrenza non ha occorrenze future da modificare'); return; }
+  const L = S.liste, ic = (L[s.tipo] || []).find(c => pulisci(c) === s.cat) || s.cat;
+  F = Object.assign(nuovoF(), { tipo:s.tipo, imp:String(s.imp).replace('.', ','), perc:s.perc < 1 ? '50% familiare' : '100% personale', cat:ic, sub:s.sub || 'Generica',
+    nota:s.nota || '', data:fut[0].data, rip:s.freq, fine:s.fine || '', mod:{ serie:id, primo:fut[0].id, d0:fut[0].data, n:fut.length } });
+  $('#btnSave').dataset.act = 'save'; $('#newTitle').textContent = 'Modifica ricorrenza'; renderNuovo(); apri('#scrNew');
+}
+function interrompiRic(){
+  if (!F || !F.mod) return;
+  const m = F.mod;
+  S.righe = S.righe.filter(r => !(r.serie === m.serie && r.stato === 'Pianificata'));
+  if (S.serie[m.serie]) S.serie[m.serie].stato = 'Chiusa';
+  chiudiSchermate(); F = null;
+  invia([{ void:m.primo, serie:true }]);
+}
 const tipoLista = () => F.tipo === 'Storno' ? 'Storno' : F.tipo;
 function renderNuovo(){
   const L = S.liste, cats = L[tipoLista()] || [], catOk = F.cat && F.cat !== NUOVA;
@@ -964,6 +989,7 @@ function renderNuovo(){
   const isDet = catOk && (L.det || {})[F.cat + '|' + F.sub];
   const pr = (L.prefNomi || []).map(n => '<button class="chip pref" data-pref="' + esc(n) + '">' + esc(n) + '</button>').join('');
   $('#newBody').innerHTML = '<div class="form">' +
+    (F.mod ? '<div class="hint" style="margin-top:0">Le modifiche valgono dalla data qui sotto in poi: le ' + F.mod.n + ' occorrenze ancora pianificate vengono sostituite, quelle passate restano come sono.</div>' : '') +
     '<div class="lab">Tipo</div><div class="seg3">' + [['Uscita','Uscita'],['Entrata','Entrata'],['Storno','Rimborso']].map(([v, t]) =>
       '<button data-f="tipo" data-v="' + v + '" class="' + (F.tipo === v ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' +
     '<div class="lab">Importo totale</div><label class="amtin"><input id="fImp" inputmode="decimal" placeholder="0,00" value="' + esc(F.imp) + '" autocomplete="off"><span>€</span></label>' +
@@ -974,7 +1000,7 @@ function renderNuovo(){
       const n = pulisci(c), e = c === NUOVA ? '➕' : c.slice(0, c.length - n.length).trim() || '🔹';
       return '<button class="tile' + (F.cat === c ? ' on' : '') + '" data-f="cat" data-v="' + esc(c) + '"><span class="e">' + e + '</span>' + esc(c === NUOVA ? 'Nuova…' : n) + '</button>'; }).join('') + '</div>' +
     (F.cat === NUOVA ? '<input class="fld" id="fCatN" style="margin-top:8px" placeholder="Nome della nuova categoria" value="' + esc(F.catNuova) + '">' : '') +
-    '<div class="links"><button data-act="stip">💼 Stipendio</button><button data-act="evento">🏷 ' + (L.evento ? 'Chiudi evento' : 'Evento') + '</button></div>' +
+    (F.mod ? '' : '<div class="links"><button data-act="stip">💼 Stipendio</button><button data-act="evento">🏷 ' + (L.evento ? 'Chiudi evento' : 'Evento') + '</button></div>') +
     (F.cat ? '<div class="lab">Sottocategoria</div><div class="chips">' + subs.map(x => '<button class="chip' + (F.sub === x ? ' on' : '') + '" data-f="sub" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
       (F.sub === NUOVA ? '<input class="fld" id="fSubN" style="margin-top:8px" placeholder="Nome della nuova sottocategoria" value="' + esc(F.subNuova) + '">' : '') : '') +
     (isDet ? '<div class="lab">Detraibile 730?</div><div class="seg3">' + ['Sì','No'].map(v => '<button data-f="det" data-v="' + v + '" class="' + (F.det === v ? 'on' : '') + '">' + v + '</button>').join('') + '</div>' : '') +
@@ -983,6 +1009,7 @@ function renderNuovo(){
     '<div class="row2"><div><div class="lab">Data</div><input class="fld" type="date" id="fData" value="' + F.data + '"></div>' +
     '<div><div class="lab">Si ripete</div><select class="fld" id="fRip">' + FREQS.map(x => '<option' + (F.rip === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div></div>' +
     (F.rip !== 'Mai' ? '<div class="lab">Fino a (vuoto = nessuna fine)</div><input class="fld" type="date" id="fFine" value="' + F.fine + '"><div class="hint">La data scelta sopra è la prima volta; le successive restano pianificate finché non arrivano.</div>' : '') +
+    (F.mod ? '<button class="vedi danger" data-act="ric-stop" style="margin-top:18px">Interrompi la ricorrenza (annulla le ' + F.mod.n + ' future)</button>' : '') +
     '</div>';
   aggiornaSalva();
 }
@@ -998,6 +1025,12 @@ function salvaNuovo(){
   const cat = F.cat === NUOVA ? F.catNuova.trim() : F.cat, sub = F.sub === NUOVA ? (F.subNuova.trim() || 'Generica') : F.sub;
   const r = { id:nuovoId(), data:F.data, tipo:F.tipo, categoria:cat, sottocategoria:sub, importo:String(numero(F.imp)), perc:F.perc,
               nota:F.nota.trim().replace(/["\\]/g, ''), rip:F.rip, fine:F.rip === 'Mai' ? '' : (F.fine || ''), det:F.det, fonte:'PWA' };
+  if (F.mod) {                                                 // modifica ricorrenza: annulla le future e riparte con i nuovi dati
+    const m = F.mod;
+    S.righe = S.righe.filter(r => !(r.serie === m.serie && r.stato === 'Pianificata'));
+    aggiungiLocale(r); chiudiSchermate(); F = null;
+    invia([{ void:m.primo, serie:true }, r]); return;
+  }
   aggiungiLocale(r); chiudiSchermate(); F = null;
   invia([r], { id:r.id, serie:r.rip !== 'Mai' });
 }
@@ -1104,8 +1137,9 @@ function apri(id){ $(id).classList.add('open'); }
 function chiudiSchermate(){ document.querySelectorAll('.screen.open').forEach(s => s.classList.remove('open')); $('#q').blur(); if (document.activeElement) document.activeElement.blur(); }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-stip],[data-anam],[data-acat],[data-act],[data-vista],[data-mode],[data-f],[data-e],[data-pref],[data-tab],[data-filtro],[data-tema],.row[data-id]');
+  const t = e.target.closest('[data-ricmod],[data-stip],[data-anam],[data-acat],[data-act],[data-vista],[data-mode],[data-f],[data-e],[data-pref],[data-tab],[data-filtro],[data-tema],.row[data-id]');
   if (!t) { if (e.target.id === 'scrim') chiudiPicker(false); return; }
+  if (t.dataset.ricmod !== undefined) { apriModRic(t.dataset.ricmod); return; }
   if (t.dataset.stip !== undefined) { S.apriStip = S.apriStip === t.dataset.stip ? '' : t.dataset.stip; render(); return; }
   if (t.dataset.anam !== undefined) { const i = Number(t.dataset.anam); S.anaM = S.anaM === i ? -1 : i; render(); return; }
   if (t.dataset.acat !== undefined) { S.anaCat = S.anaCat === t.dataset.acat ? '' : t.dataset.acat; render(); return; }
@@ -1137,6 +1171,7 @@ document.addEventListener('click', e => {
     case 'search': qLim = 200; apri('#scrSearch'); cerca(); setTimeout(() => $('#q').focus(), 260); break;
     case 'qmore': qLim += 200; cerca(); break;
     case 'ric': renderRic(); apri('#scrRic'); break;
+    case 'ric-stop': interrompiRic(); break;
     case 'close-screen': chiudiSchermate(); break;
     case 'new': $('#btnSave').dataset.act = 'save'; apriNuovo(); break;
     case 'new-tipo': $('#btnSave').dataset.act = 'save'; apriNuovo(t.dataset.v); break;
