@@ -278,6 +278,12 @@ button.row .t2{white-space:normal}
 
 .row.ric[data-ricmod]{cursor:pointer}.row.ric[data-ricmod]:active{background:var(--chip)}
 .vedi.danger{color:var(--neg);background:none;border:1px solid var(--line);border-radius:12px;padding:12px;width:100%;font-weight:500}
+
+.amb{display:block;width:100%;text-align:left;margin-top:10px;padding:13px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);color:var(--text)}
+.amb b{display:block;font-weight:600;font-size:15px}.amb span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.amb.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}.amb:disabled{opacity:.4}
+.prevbox{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--chip);font-size:14px;line-height:1.45}
+button.primary{width:100%;margin-top:14px;padding:14px;border-radius:12px;background:var(--brand);color:#fff;font-weight:600;font-size:16px;border:0}
 </style>
 </head>
 <body>
@@ -379,7 +385,7 @@ applicaTema();
 function prepara(d){
   const t = new Date(); S.dati = d; S.oggi = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
   S.righe = d.righe.map(r => ({ id:r[0], data:r[1], cat:r[2], sub:r[3], nota:r[4], imp:r[5], perc:r[6], segno:r[7], stato:r[8], serie:r[9], sez:r[10],
-    tipo:r[11] || (r[7] > 0 ? 'Entrata' : 'Uscita'), evento:r[12] || '', det:r[13] || '', k: norm(r[2] + ' ' + r[3] + ' ' + r[4] + ' ' + (r[12] || '')) }));
+    tipo:r[11] || (r[7] > 0 ? 'Entrata' : 'Uscita'), evento:r[12] || '', det:r[13] || '', man:r[14] === 'SI', k: norm(r[2] + ' ' + r[3] + ' ' + r[4] + ' ' + (r[12] || '')) }));
   S.righe.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : (a.id < b.id ? 1 : -1));
   S.righe.forEach(r => { if (r.stato === 'Pianificata' && r.data <= S.oggi) r.stato = 'Valida'; });   // conta dal giorno in cui accade
   S.serie = {};
@@ -437,7 +443,7 @@ function rigaHTML(r){
   const v = valore(r), alt = r2((S.vista === 'mia' ? r.imp : r.imp * r.perc) * r.segno);
   const fam = r.perc > 0 && r.perc < 1;
   const rep = r.serie && S.serie[r.serie] ? '<span class="rep">⟳ ' + esc(S.serie[r.serie].freq) + '</span>' : '';
-  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
+  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.man ? '✎ modificata' : '', r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
   const s = fam ? '<div class="s num">' + (S.vista === 'mia' ? 'tot. ' : 'tua ') + eur(Math.abs(alt)).replace('−','') + '</div>' : '';
   return '<div class="row' + (r.stato === 'Pianificata' ? ' plan' : '') + '" data-id="' + esc(r.id) + '">' +
     '<div class="ico' + (r.segno > 0 ? ' in' : '') + '" aria-hidden="true">' + icona(r) + '</div>' +
@@ -905,7 +911,7 @@ function renderRic(){
       '<div class="amt"><div class="v num ' + (v < 0 ? 'neg' : 'pos') + '">' + eur(v) + '</div>' + (s.perc > 0 && s.perc < 1 ? '<div class="s">' + Math.round(s.perc * 100) + '%</div>' : '') + '</div></div>';
   };
   $('#ricBody').innerHTML = (att.length ? '<div class="sec">Attive · ' + att.length + '</div><div class="group">' + att.map(card).join('') + '</div>' : '<div class="empty">Nessuna ricorrenza attiva.<br>Le crei dal comando Spesa scegliendo una frequenza.</div>') +
-    (att.length ? '<div class="hint" style="margin:10px 16px">Tocca una ricorrenza per modificarla o interromperla.</div>' : '') +
+    (att.length ? '<div class="hint" style="margin:10px 16px">Tocca una ricorrenza: si apre la prossima occorrenza, la modifichi e scegli se applicare a questa e le future o a tutta la serie.</div>' : '') +
     (alt.length ? '<div class="sec">Chiuse o concluse</div><div class="group">' + alt.map(card).join('') + '</div>' : '');
 }
 
@@ -1081,15 +1087,19 @@ function salvaEvento(){
 
 // ---------- modifica di una riga ----------
 let E = null;
-function apriModifica(id){
+function apriModifica(id, ambitoPref){
   const r = S.righe.find(x => x.id === id);
   if (!r || !S.liste) return;
+  const sr = r.serie && S.serie[r.serie];
   const tipo = r.tipo === 'Entrata' ? 'Entrata' : 'Uscita', L = S.liste;
   const catL = (L[tipo] || []).find(c => pulisci(c) === r.cat) || r.cat;
-  E = { r, tipo, imp:String(r.imp).replace('.', ','), cat:catL, sub:r.sub, data:r.data, nota:r.nota, perc:r.perc >= 1 ? '100% personale' : '50% familiare', det:r.det === 'SI' ? 'Sì' : r.det === 'NO' ? 'No' : '' };
+  E = { r, tipo, imp:String(r.imp).replace('.', ','), cat:catL, sub:r.sub, data:r.data, nota:r.nota, perc:r.perc >= 1 ? '100% personale' : '50% familiare', det:r.det === 'SI' ? 'Sì' : r.det === 'NO' ? 'No' : '',
+    ric: sr ? { freq:sr.freq, fine:sr.fine || '' } : null, ambitoPref: ambitoPref || '', step:'form' };
   renderModifica(); apri('#scrEdit');
 }
 function renderModifica(){
+  $('#btnEdit').style.display = E.step === 'ambito' ? 'none' : '';
+  if (E.step === 'ambito') { renderAmbito(); return; }
   const L = S.liste, r = E.r, cats = (L[E.tipo] || []).filter(c => c !== NUOVA);
   if (cats.indexOf(E.cat) < 0) cats.unshift(E.cat);
   const subs = ['Generica'].concat(String((L.sub || {})[E.cat] || '').split('\n').filter(Boolean));
@@ -1107,11 +1117,16 @@ function renderModifica(){
     (isDet ? '<div class="lab">Detraibile 730?</div><div class="seg3">' + ['Sì','No'].map(x => '<button data-e="det" data-v="' + x + '" class="' + (E.det === x ? 'on' : '') + '">' + x + '</button>').join('') + '</div>' : '') +
     '<div class="row2"><div><div class="lab">Data</div><input class="fld" type="date" id="eData" value="' + E.data + '"></div><div></div></div>' +
     '<div class="lab">Nota</div><input class="fld" id="eNota" value="' + esc(E.nota) + '" placeholder="Nessuna nota">' +
+    (E.ric ? '<div class="lab" style="margin-top:22px">Ricorrenza</div><div class="row2"><div><div class="lab">Si ripete</div><select class="fld" id="eFreq">' +
+      FREQS.filter(x => x !== 'Mai').map(x => '<option' + (E.ric.freq === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div>' +
+      '<div><div class="lab">Fino a</div><input class="fld" type="date" id="eFine" value="' + esc(E.ric.fine) + '"></div></div>' +
+      '<div class="hint">Frequenza e fine valgono per la serie. Se cambi la data, per la serie diventa il nuovo giorno. Al salvataggio scegli se modificare solo questa, questa e le future o tutta la serie.</div>' : '') +
     '<div class="lab" style="margin-top:26px">Annullare</div><button class="danger" data-act="del-one">Annulla questo movimento</button>' +
     (r.serie ? '<button class="danger" data-act="del-serie">Annulla questo e tutti i futuri della serie</button>' : '') +
     (r.evento ? '<div class="hint" style="margin-top:14px">🏷 Evento: ' + esc(r.evento) + '</div>' : '') + '</div>';
 }
-function leggiE(){ E.imp = $('#eImp').value; E.cat = $('#eCat').value; E.sub = $('#eSub').value; E.data = $('#eData').value; E.nota = $('#eNota').value; }
+function leggiE(){ E.imp = $('#eImp').value; E.cat = $('#eCat').value; E.sub = $('#eSub').value; E.data = $('#eData').value; E.nota = $('#eNota').value;
+  if (E.ric && $('#eFreq')) { E.ric.nuovaFreq = $('#eFreq').value; E.ric.nuovaFine = $('#eFine').value; } }
 function salvaModifica(){
   leggiE();
   const r = E.r, out = [], ed = (campo, valore) => out.push({ edit:true, id:r.id, campo, valore });
@@ -1121,10 +1136,65 @@ function salvaModifica(){
   if (E.nota.trim() !== r.nota) ed('nota', E.nota.trim().replace(/["\\]/g, '') || 'Nessuna nota');
   const p = E.perc.startsWith('100') ? 1 : 0.5; if (Math.abs(p - r.perc) > 0.001) ed('perc', E.perc);
   const d = E.det === 'Sì' ? 'SI' : E.det === 'No' ? 'NO' : ''; if (d && d !== r.det) ed('det', E.det);
+  if (E.ric) {                                                 // occorrenza di una serie: si sceglie l'ambito
+    const campi = {};
+    out.forEach(o => { if (o.campo === 'importo') campi.importo = o.valore; if (o.campo === 'categoria') campi.categoria = o.valore;
+      if (o.campo === 'nota') campi.nota = o.valore; if (o.campo === 'perc') campi.perc = o.valore.startsWith('100') ? '100' : '50'; if (o.campo === 'data') campi.giorno = o.valore; });
+    if (E.ric.nuovaFreq && E.ric.nuovaFreq !== E.ric.freq) campi.freq = E.ric.nuovaFreq;
+    if ((E.ric.nuovaFine || '') !== (E.ric.fine || '')) campi.fine = E.ric.nuovaFine || '';
+    if (!out.length && !Object.keys(campi).length) { chiudiSchermate(); toast('Nessuna modifica'); return; }
+    E.out = out; E.campi = campi; E.step = 'ambito'; E.amb = ''; E.anteprima = '';
+    renderModifica(); if (E.ambitoPref && Object.keys(campi).length) scegliAmbito(E.ambitoPref);
+    return;
+  }
   chiudiSchermate();
   if (!out.length) { toast('Nessuna modifica'); return; }
   Object.assign(r, { imp:numero(E.imp) || r.imp, cat:pulisci(E.cat), sub:E.sub, data:E.data, nota:E.nota.trim(), perc:p });
   render(); invia(out);
+}
+// ---------- modifica di una serie: scelta dell'ambito ----------
+function renderAmbito(){
+  const r = E.r, soloSerie = 'freq' in E.campi || 'fine' in E.campi, nienteSerie = !Object.keys(E.campi).length;
+  const opz = (k, tit, sub, off) => '<button class="amb' + (E.amb === k ? ' on' : '') + '" data-act="amb" data-v="' + k + '"' + (off ? ' disabled' : '') + '><b>' + tit + '</b><span>' + sub + '</span></button>';
+  $('#editBody').innerHTML = '<div class="form"><div class="lab">Applica la modifica a</div>' +
+    opz('una', 'Solo questa', 'Il ' + esc(fmtData(r.data, true)) + '; la serie resta com\'è', soloSerie) +
+    opz('future', 'Questa e le future', 'Dal ' + esc(fmtData(r.data, true)) + ' in avanti; il passato non cambia', nienteSerie) +
+    opz('tutte', 'Tutta la serie', 'Anche le occorrenze passate', nienteSerie) +
+    (soloSerie ? '<div class="hint">Frequenza e fine si cambiano solo sulla serie.</div>' : '') +
+    '<div class="hint">Le occorrenze modificate a mano (✎) e quelle annullate restano come sono.</div>' +
+    (E.anteprima ? '<div class="prevbox">' + esc(E.anteprima) + '</div>' : '') +
+    (E.amb && E.amb !== 'una' && E.pronta ? '<button class="primary" data-act="amb-ok">Conferma</button>' : '') +
+    '<button class="vedi" data-act="amb-back" style="margin-top:14px">← Torna alla modifica</button></div>';
+}
+async function scegliAmbito(k){
+  E.amb = k; E.pronta = false;
+  if (k === 'una') {                                            // come una modifica normale: la riga diventa un'eccezione
+    const r = E.r, out = E.out; chiudiSchermate();
+    if (!out.length) { toast('Nessuna modifica per questa occorrenza'); return; }
+    Object.assign(r, { imp:numero(E.imp) || r.imp, cat:pulisci(E.cat), sub:E.sub, data:E.data, nota:E.nota.trim(), perc:E.perc.startsWith('100') ? 1 : 0.5, man:true });
+    render(); invia(out); return;
+  }
+  E.anteprima = 'Calcolo le righe interessate…'; renderModifica();
+  try {
+    const res = await fetch(API + '?t=' + encodeURIComponent(S.token), {method:'POST', body:JSON.stringify({ ricmod:true, prova:true, id:E.r.id, ambito:k, campi:E.campi })});
+    const d = await res.json(), x = d.ric && d.ric[0];
+    if (!d.ok || !x) { E.anteprima = d.error === 'token' ? 'Accesso scaduto: riapri l\'app' : 'Errore dal server'; }
+    else if (!x.ok) E.anteprima = x.msg;
+    else { E.anteprima = x.msg.replace(/^⟳ /, 'Anteprima: '); E.pronta = true; }
+  } catch(e) { E.anteprima = 'Serve la connessione per modificare la serie: riprova quando sei online.'; }
+  if (E.step === 'ambito') renderModifica();
+}
+function confermaAmbito(){
+  if (!E.pronta) return;
+  const riga = { ricmod:true, id:E.r.id, ambito:E.amb, campi:E.campi };
+  chiudiSchermate(); toast('Aggiorno la serie…'); invia([riga]);
+}
+/** Dalla lista Ricorrenze: apre la prossima occorrenza (ambito proposto "questa e le future"), o l'ultima se non ce ne sono. */
+function apriSerie(id){
+  const tutte = S.righe.filter(r => r.serie === id).sort((a, b) => a.data < b.data ? -1 : 1);
+  if (!tutte.length) { toast('Nessuna occorrenza di questa serie'); return; }
+  const prossima = tutte.find(r => r.stato === 'Pianificata');
+  apriModifica((prossima || tutte[tutte.length - 1]).id, prossima ? 'future' : 'tutte');
 }
 function annullaRiga(serie){
   const r = E.r; chiudiSchermate();
@@ -1139,7 +1209,7 @@ function chiudiSchermate(){ document.querySelectorAll('.screen.open').forEach(s 
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-ricmod],[data-stip],[data-anam],[data-acat],[data-act],[data-vista],[data-mode],[data-f],[data-e],[data-pref],[data-tab],[data-filtro],[data-tema],.row[data-id]');
   if (!t) { if (e.target.id === 'scrim') chiudiPicker(false); return; }
-  if (t.dataset.ricmod !== undefined) { apriModRic(t.dataset.ricmod); return; }
+  if (t.dataset.ricmod !== undefined) { apriSerie(t.dataset.ricmod); return; }
   if (t.dataset.stip !== undefined) { S.apriStip = S.apriStip === t.dataset.stip ? '' : t.dataset.stip; render(); return; }
   if (t.dataset.anam !== undefined) { const i = Number(t.dataset.anam); S.anaM = S.anaM === i ? -1 : i; render(); return; }
   if (t.dataset.acat !== undefined) { S.anaCat = S.anaCat === t.dataset.acat ? '' : t.dataset.acat; render(); return; }
@@ -1172,6 +1242,9 @@ document.addEventListener('click', e => {
     case 'qmore': qLim += 200; cerca(); break;
     case 'ric': renderRic(); apri('#scrRic'); break;
     case 'ric-stop': interrompiRic(); break;
+    case 'amb': scegliAmbito(t.dataset.v); break;
+    case 'amb-ok': confermaAmbito(); break;
+    case 'amb-back': E.step = 'form'; renderModifica(); break;
     case 'close-screen': chiudiSchermate(); break;
     case 'new': $('#btnSave').dataset.act = 'save'; apriNuovo(); break;
     case 'new-tipo': $('#btnSave').dataset.act = 'save'; apriNuovo(t.dataset.v); break;
