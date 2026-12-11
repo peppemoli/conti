@@ -672,18 +672,33 @@ function previsione(y){
 }
 
 function kpiHTML(y){
-  const ch = mesiCh(y), oy = Number(S.oggi.slice(0, 4));
-  if (y > oy) return '';
-  const M = annoDati(y), ent = somma(M, 'ent'), usc = somma(M, 'usc'), saldo = r2(ent - usc);
-  const nMed = ch > 0 ? ch : 1, med = r2(somma(M, 'usc', 0, nMed) / nMed);
-  const L = { a: y + '-01-01', b: y < oy ? y + '-12-31' : S.oggi }, cur = spesePer(L.a, L.b), prev = spesePer((y - 1) + L.a.slice(4), (y - 1) + L.b.slice(4));
+  const ch = mesiCh(y), oy = Number(S.oggi.slice(0, 4)), L = limitiPeriodo(), mese = S.mode !== 'anno';
+  if (L.a > S.oggi) return '';                                   // periodo futuro: niente di avvenuto
+  let ent = 0, usc = 0;
+  for (const r of S.righe) {
+    if (r.stato === 'Pianificata' || r.data < L.a || r.data > L.b) continue;
+    if (isEnt(r)) ent += valore(r); else usc -= valore(r);
+  }
+  ent = r2(ent); usc = r2(usc); const saldo = r2(ent - usc);
+  let medT, medV, medS;
+  if (mese) {                                                     // MTD: media al giorno sui giorni trascorsi
+    const gg = Number(L.b.slice(8, 10));
+    medT = 'Spesa media al giorno'; medV = r2(usc / gg); medS = 'su ' + gg + (gg === 1 ? ' giorno' : ' giorni') + (L.b < L.f ? ' finora' : '');
+  } else {                                                        // YTD: media al mese sui mesi chiusi
+    const nMed = ch > 0 ? ch : 1, M = annoDati(y);
+    medT = 'Spesa media al mese'; medV = r2(somma(M, 'usc', 0, nMed) / nMed);
+    medS = ch > 0 && y === oy ? 'sui ' + ch + ' mesi chiusi' : (y < oy ? 'su 12 mesi' : 'mese in corso');
+  }
+  const cur = spesePer(L.a, L.b), prev = spesePer(L.pa, L.pb);
   const cresc = Object.keys(cur).map(c => [c, r2(cur[c] - (prev[c] || 0))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const tile = (k, v, s, cls) => '<div class="kp"><div class="kk">' + k + '</div><div class="kv num' + (cls ? ' ' + cls : '') + '">' + v + '</div>' + (s ? '<div class="ks">' + s + '</div>' : '') + '</div>';
-  return '<div class="sech"><b>' + y + (y === oy ? ' finora' : '') + '</b><span>' + (S.vista === 'mia' ? 'mia quota' : 'totale famiglia') + '</span></div><div class="kpis">' +
+  const titolo = (mese ? cap(MESI[S.m - 1]) + ' ' : '') + y + (L.b < L.f ? ' finora' : '');
+  const vs = mese ? MESI[S.m - 1].slice(0, 3) + ' ' + (y - 1) : String(y - 1);
+  return '<div class="sech"><b>' + titolo + '</b><span>' + (S.vista === 'mia' ? 'mia quota' : 'totale famiglia') + '</span></div><div class="kpis">' +
     tile('Saldo', mk(eur(saldo)), 'entrate ' + mk(eur(ent)), saldo < 0 ? 'neg' : 'pos') +
     tile('Risparmio', ent > 0 ? Math.round(saldo / ent * 100) + '%' : '–', 'del totale entrate', saldo < 0 ? 'neg' : '') +
-    tile('Spesa media al mese', mk(eur(med)), ch > 0 && y === oy ? 'sui ' + ch + ' mesi chiusi' : (y < oy ? 'su 12 mesi' : 'mese in corso')) +
-    '<div class="kp"><div class="kk">In crescita vs ' + (y - 1) + '</div>' + (cresc.length ? cresc.map(x => '<div class="kc"><span>' + (ICONE[x[0]] || '🔹') + ' ' + esc(x[0]) +
+    tile(medT, mk(eur(medV)), medS) +
+    '<div class="kp"><div class="kk">In crescita vs ' + vs + '</div>' + (cresc.length ? cresc.map(x => '<div class="kc"><span>' + (ICONE[x[0]] || '🔹') + ' ' + esc(x[0]) +
       '</span><b class="num neg">+' + mk(nf(x[1])) + '</b></div>').join('') : '<div class="ks">nessuna categoria</div>') + '</div></div>';
 }
 
