@@ -488,12 +488,15 @@ function listaHTML(righe, conAnno, limite){
          (fut ? '<span class="tot">pianificato</span>' : '<span class="tot num ' + (tot < 0 ? 'neg' : 'pos') + '">' + eur(tot) + '</span>') + '</div>' +
          '<div class="group">' + unisciStip(buf).map(x => x.stip ? rigaStipHTML(x) : rigaHTML(x)).join('') + '</div>';
     buf = []; };
+  // lordo e trattenute dello stesso giorno contano come una riga sola e non vengono mai separati dal limite
+  const gemello = r => isStip(r) && buf.some(x => isStip(x) && isTred(x) === isTred(r));
   for (const r of righe) {
-    if (n >= limite) break;
+    if (n >= limite) { if (r.data !== giorno) break; if (gemello(r)) buf.push(r); continue; }
     if (r.data !== giorno) { flush(); giorno = r.data;
       const mm = r.data.slice(0, 7);
       if (S.mode === 'anno' && conAnno === false && mm !== mese) { mese = mm; h += '<div class="month">' + cap(MESI[Number(mm.slice(5)) - 1]) + '</div>'; } }
-    buf.push(r); n++;
+    if (!gemello(r)) n++;
+    buf.push(r);
   }
   flush();
   return h;
