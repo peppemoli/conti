@@ -452,21 +452,29 @@ function rigaHTML(r){
 }
 
 // Stipendio: Lordo e Trattenute dello stesso giorno diventano una sola riga "Stipendio" con il netto (tap = dettaglio).
-const isStip = r => r.cat === 'Stipendio' && (r.sub === 'Lordo' || r.sub === 'Trattenute');
+// La tredicesima usa le sottocategorie "Tredicesima lordo" / "Tredicesima trattenute" e ha una riga netta sua.
+const SUB_LORDO = {'Lordo':1, 'Tredicesima lordo':1}, SUB_TRATT = {'Trattenute':1, 'Tredicesima trattenute':1};
+const isTratt = r => r.cat === 'Stipendio' && !!SUB_TRATT[r.sub];
+const isStip = r => r.cat === 'Stipendio' && (!!SUB_LORDO[r.sub] || !!SUB_TRATT[r.sub]);
+const isTred = r => isStip(r) && r.sub.indexOf('Tredicesima') === 0;
 function unisciStip(buf){
-  const P = buf.filter(isStip);
-  if (!P.some(r => r.sub === 'Lordo') || !P.some(r => r.sub === 'Trattenute')) return buf;
-  const v = {stip:true, id:P.map(r => r.id).join(','), parti:P, data:P[0].data, stato:P.every(r => r.stato === 'Pianificata') ? 'Pianificata' : 'Valida'};
-  const out = []; let messo = false;
-  for (const r of buf) { if (isStip(r)) { if (!messo) { out.push(v); messo = true; } } else out.push(r); }
+  let out = buf;
+  for (const tred of [false, true]) {
+    const P = out.filter(r => isStip(r) && isTred(r) === tred);
+    if (!P.some(r => SUB_LORDO[r.sub]) || !P.some(r => SUB_TRATT[r.sub])) continue;
+    const v = {stip:true, tred, id:P.map(r => r.id).join(','), parti:P, data:P[0].data, stato:P.every(r => r.stato === 'Pianificata') ? 'Pianificata' : 'Valida'};
+    const nuovo = []; let messo = false;
+    for (const r of out) { if (!r.stip && isStip(r) && isTred(r) === tred) { if (!messo) { nuovo.push(v); messo = true; } } else nuovo.push(r); }
+    out = nuovo;
+  }
   return out;
 }
 function rigaStipHTML(x){
-  const som = sub => x.parti.filter(r => r.sub === sub).reduce((a, r) => a + valore(r), 0);
-  const lordo = som('Lordo'), tratt = som('Trattenute'), net = lordo + tratt, open = S.apriStip === x.id;
+  const som = f => x.parti.filter(f).reduce((a, r) => a + valore(r), 0);
+  const lordo = som(r => SUB_LORDO[r.sub]), tratt = som(r => SUB_TRATT[r.sub]), net = lordo + tratt, open = S.apriStip === x.id;
   return '<div class="row stip' + (x.stato === 'Pianificata' ? ' plan' : '') + '" data-stip="' + esc(x.id) + '">' +
     '<div class="ico in" aria-hidden="true">' + icona(x.parti[0]) + '</div>' +
-    '<div class="txt"><div class="t1">Stipendio</div><div class="t2">Netto' + (open ? '' : ' · lordo ' + mk(eur(lordo))) + '</div></div>' +
+    '<div class="txt"><div class="t1">' + (x.tred ? 'Tredicesima' : 'Stipendio') + '</div><div class="t2">Netto' + (open ? '' : ' · lordo ' + mk(eur(lordo))) + '</div></div>' +
     '<div class="amt"><div class="v num ' + (net < 0 ? 'neg' : 'pos') + '">' + eur(net) + '</div><div class="s">' + (open ? '▴' : '▾') + ' dettaglio</div></div></div>' +
     (open ? '<div class="stipd">' + x.parti.map(rigaHTML).join('') + '</div>' : '');
 }
@@ -773,17 +781,22 @@ function previsioneHTML(y){
 }
 
 function stipendioHTML(){
-  const L = limitiPeriodo(), cur = {Lordo:0, Trattenute:0}, prev = {Lordo:0, Trattenute:0};
+  const L = limitiPeriodo(), cur = {Lordo:0, Trattenute:0, Tred:0}, prev = {Lordo:0, Trattenute:0, Tred:0};
   for (const r of S.righe) {
     if (!isStip(r) || r.stato === 'Pianificata') continue;
-    if (r.data >= L.a && r.data <= L.b) cur[r.sub] += valore(r); else if (r.data >= L.pa && r.data <= L.pb) prev[r.sub] += valore(r);
+    const o = (r.data >= L.a && r.data <= L.b) ? cur : (r.data >= L.pa && r.data <= L.pb) ? prev : null;
+    if (!o) continue;
+    const v = valore(r);
+    o[SUB_TRATT[r.sub] ? 'Trattenute' : 'Lordo'] += v;               // lordo e trattenute comprendono anche la tredicesima
+    if (isTred(r)) o.Tred += v;                                      // netto della sola tredicesima
   }
   if (!cur.Lordo && !cur.Trattenute) return '';
   const lab = S.mode === 'anno' ? String(S.y - 1) : cap(MESI[S.m - 1]) + ' ' + (S.y - 1);
   const riga = (k, v, p, b) => { const d = r2(v - p); return '<div class="srow' + (b ? ' tot' : '') + '"><span>' + k + '</span><span class="num">' + mk(eur(v)) +
     (p ? ' <small class="' + (d >= 0 ? 'pos' : 'neg') + '">' + (d >= 0 ? '+' : '−') + mk(nf(d)) + '</small>' : '') + '</span></div>'; };
   return '<div class="sech"><b>Stipendio</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div><div class="group pad">' +
-    riga('Lordo', cur.Lordo, prev.Lordo) + riga('Trattenute', cur.Trattenute, prev.Trattenute) + riga('Netto', cur.Lordo + cur.Trattenute, prev.Lordo + prev.Trattenute, true) + '</div>';
+    riga('Lordo', cur.Lordo, prev.Lordo) + riga('Trattenute', cur.Trattenute, prev.Trattenute) + riga('Netto', cur.Lordo + cur.Trattenute, prev.Lordo + prev.Trattenute, true) +
+    (cur.Tred || prev.Tred ? riga('di cui tredicesima (netto)', cur.Tred, prev.Tred) : '') + '</div>';
 }
 const analisiHTML = () => kpiHTML(S.y) + stipendioHTML() + andamentoHTML(S.y) + previsioneHTML(S.y) + catStatHTML() + ciambellaHTML();
 
@@ -916,7 +929,7 @@ function renderRic(){
   const alt = lista.filter(s => s.stato !== 'Attiva');
   const card = s => {
     const segno = s.tipo === 'Entrata' ? 1 : -1;
-    const fit = {imp:s.imp, perc:s.perc, segno:(s.cat === 'Stipendio' && s.sub === 'Trattenute') ? -1 : segno};
+    const fit = {imp:s.imp, perc:s.perc, segno:isTratt(s) ? -1 : segno};
     const v = valore(fit);
     const t2 = [s.sub && s.sub !== 'Generica' ? esc(s.sub) : '', s.nota ? esc(s.nota) : ''].filter(Boolean).join(' · ');
     return '<div class="row ric"' + (s.stato === 'Attiva' ? ' data-ricmod="' + esc(s.id) + '"' : '') + '><div class="ico' + (v > 0 ? ' in' : '') + '">' + icona({cat:s.cat, sub:s.sub, segno:v}) + '</div>' +
@@ -964,9 +977,10 @@ function toast(txt, undo){
   $('#toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), undo ? 7000 : 4500);
 }
 function aggiungiLocale(r){                                   // la riga compare subito, poi arriva quella vera dal server
-  const segno = r.tipo === 'Entrata' ? (r.sub === 'Trattenute' ? -1 : 1) : r.tipo === 'Storno' ? 1 : -1;
+  const tratt = isTratt({cat:pulisci(r.categoria || ''), sub:r.sottocategoria || ''});
+  const segno = r.tipo === 'Entrata' ? (tratt ? -1 : 1) : r.tipo === 'Storno' ? 1 : -1;
   S.righe.unshift({ id:r.id, data:r.data, cat:pulisci(r.categoria), sub:r.sottocategoria || 'Generica', nota:r.nota || '', imp:numero(r.importo), perc:numero(r.perc) / 100,
-    segno, stato: r.data > S.oggi ? 'Pianificata' : 'Valida', serie:'', sez: r.tipo === 'Entrata' ? (r.sub === 'Trattenute' ? 'Rettifica' : 'Entrate') : 'Uscite', tipo:r.tipo, evento:'', det:'', k:'' });
+    segno, stato: r.data > S.oggi ? 'Pianificata' : 'Valida', serie:'', sez: r.tipo === 'Entrata' ? (tratt ? 'Rettifica' : 'Entrate') : 'Uscite', tipo:r.tipo, evento:'', det:'', k:'' });
   S.righe.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
 }
 const numero = x => { let s = String(x == null ? '' : x).replace(/[\s€%]/g, '').replace(/[^\d.,-].*$/, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); return parseFloat(s) || 0; };
@@ -1021,7 +1035,7 @@ function renderNuovo(){
       const n = pulisci(c), e = c === NUOVA ? '➕' : c.slice(0, c.length - n.length).trim() || '🔹';
       return '<button class="tile' + (F.cat === c ? ' on' : '') + '" data-f="cat" data-v="' + esc(c) + '"><span class="e">' + e + '</span>' + esc(c === NUOVA ? 'Nuova…' : n) + '</button>'; }).join('') + '</div>' +
     (F.cat === NUOVA ? '<input class="fld" id="fCatN" style="margin-top:8px" placeholder="Nome della nuova categoria" value="' + esc(F.catNuova) + '">' : '') +
-    (F.mod ? '' : '<div class="links"><button data-act="stip">💼 Stipendio</button><button data-act="evento">🏷 ' + (L.evento ? 'Chiudi evento' : 'Evento') + '</button></div>') +
+    (F.mod ? '' : '<div class="links"><button data-act="evento">🏷 ' + (L.evento ? 'Chiudi evento' : 'Evento') + '</button></div>') +
     (F.cat ? '<div class="lab">Sottocategoria</div><div class="chips">' + subs.map(x => '<button class="chip' + (F.sub === x ? ' on' : '') + '" data-f="sub" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
       (F.sub === NUOVA ? '<input class="fld" id="fSubN" style="margin-top:8px" placeholder="Nome della nuova sottocategoria" value="' + esc(F.subNuova) + '">' : '') : '') +
     (isDet ? '<div class="lab">Detraibile 730?</div><div class="seg3">' + ['Sì','No'].map(v => '<button data-f="det" data-v="' + v + '" class="' + (F.det === v ? 'on' : '') + '">' + v + '</button>').join('') + '</div>' : '') +
@@ -1074,15 +1088,24 @@ function apriStipendio(){
   $('#newTitle').textContent = 'Stipendio';
   $('#newBody').innerHTML = '<div class="form"><div class="lab">Lordo</div><label class="amtin"><input id="sL" inputmode="decimal" placeholder="0,00"><span>€</span></label>' +
     '<div class="lab">Trattenute</div><label class="amtin"><input id="sT" inputmode="decimal" placeholder="0,00"><span>€</span></label>' +
-    '<div class="lab">Data di accredito</div><input class="fld" type="date" id="sD" value="' + S.oggi + '"><div class="hint" id="sNet"></div></div>';
+    '<div class="hint" id="sNet"></div>' +
+    '<div class="lab">Data di accredito</div><input class="fld" type="date" id="sD" value="' + S.oggi + '">' +
+    '<div class="lab">Tredicesima?</div><div class="seg3" id="sTred"><button data-v="No" class="on">No</button><button data-v="Sì">Sì</button></div>' +
+    '<div class="hint">Con Sì le due righe vanno in Stipendio › Tredicesima lordo / trattenute. Nei totali e nel netto annuo resta tutto dentro Stipendio.</div></div>';
+  const net = () => { const l = numero($('#sL').value), t = numero($('#sT').value); $('#sNet').textContent = l > 0 ? 'Netto ' + eur(r2(l - t)) : ''; };
+  $('#sL').oninput = net; $('#sT').oninput = net;
+  $('#sTred').onclick = e => { const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+    [...$('#sTred').children].forEach(x => x.classList.toggle('on', x === b)); };
   $('#btnSave').dataset.act = 'stip-save'; $('#btnSave').disabled = false; apri('#scrNew');
+  setTimeout(() => $('#sL').focus(), 260);
 }
 function salvaStipendio(){
   const l = numero($('#sL').value), t = numero($('#sT').value), d = $('#sD').value, id = nuovoId();
   if (!(l > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('Inserisci almeno il lordo e la data'); return; }
+  const tred = !!$('#sTred .on') && $('#sTred .on').dataset.v === 'Sì';
   const base = { data:d, tipo:'Entrata', categoria:'Stipendio', perc:'100% personale', nota:'', rip:'Mai', fine:'' };
-  const righe = [Object.assign({ id:id + '-L', sottocategoria:'Lordo', importo:String(l) }, base)];
-  if (t > 0) righe.push(Object.assign({ id:id + '-T', sottocategoria:'Trattenute', importo:String(t) }, base));
+  const righe = [Object.assign({ id:id + '-L', sottocategoria:tred ? 'Tredicesima lordo' : 'Lordo', importo:String(l) }, base)];
+  if (t > 0) righe.push(Object.assign({ id:id + '-T', sottocategoria:tred ? 'Tredicesima trattenute' : 'Trattenute', importo:String(t) }, base));
   righe.forEach(aggiungiLocale); chiudiSchermate(); invia(righe);
 }
 function evento(){
@@ -1234,6 +1257,7 @@ document.addEventListener('click', e => {
   if (t.dataset.tema) { S.tema = t.dataset.tema; salvaPref(); applicaTema(); render(); return; }
   if (t.dataset.f) { leggiCampi(); const k = t.dataset.f, v = t.dataset.v;
     if (k === 'tipo' && F.tipo !== v) { F.cat = ''; F.sub = 'Generica'; }
+    if (k === 'cat' && !F.mod && F.tipo === 'Entrata' && pulisci(v) === 'Stipendio') { apriStipendio(); return; }   // lordo, trattenute, data
     if (k === 'cat' && F.cat !== v) { F.sub = 'Generica'; F.det = ''; }
     if (k === 'nota') F.nota = v; else F[k] = v;
     renderNuovo(); return; }
