@@ -476,7 +476,7 @@ function rigaStipHTML(x){
     '<div class="ico in" aria-hidden="true">' + icona(x.parti[0]) + '</div>' +
     '<div class="txt"><div class="t1">' + (x.tred ? 'Tredicesima' : 'Stipendio') + '</div><div class="t2">Netto' + (open ? '' : ' · lordo ' + mk(eur(lordo))) + '</div></div>' +
     '<div class="amt"><div class="v num ' + (net < 0 ? 'neg' : 'pos') + '">' + eur(net) + '</div><div class="s">' + (open ? '▴' : '▾') + ' dettaglio</div></div></div>' +
-    (open ? '<div class="stipd">' + x.parti.map(rigaHTML).join('') + '</div>' : '');
+    (open ? '<div class="stipd">' + x.parti.slice().sort((p, q) => (SUB_LORDO[q.sub] ? 1 : 0) - (SUB_LORDO[p.sub] ? 1 : 0)).map(rigaHTML).join('') + '</div>' : '');   // prima il lordo
 }
 function listaHTML(righe, conAnno, limite){
   if (!righe.length) return '';
