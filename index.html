@@ -563,7 +563,7 @@ function navHTML(){
 
 // Home: azioni rapide, ultimi movimenti, categorie rispetto all'anno scorso
 function homeHTML(){
-  const ult = S.righe.filter(r => r.stato !== 'Pianificata').slice(0, 6);
+  const ult = S.righe.filter(r => r.stato !== 'Pianificata').slice(0, 40);   // il limite di 6 lo applica listaHTML, che tiene unite lordo e trattenute
   const pros = S.righe.filter(r => r.stato === 'Pianificata').slice(-3).reverse();
   return (pros.length ? '<div class="sech"><b>In arrivo</b><span>non ancora nei totali</span></div>' + listaHTML(pros, null, 3) : '') +
     (ult.length ? '<div class="sech"><b>Ultimi movimenti</b><button data-tab="mov">Vedi tutti</button></div>' + listaHTML(ult, null, 6) : '') +
