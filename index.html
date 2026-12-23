@@ -268,6 +268,8 @@ button.row .t2{white-space:normal}
 .prev tr.pi td{color:var(--muted)}.prev tr.tot td{font-weight:650}
 .psal{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 2px;font-size:15px}.psal b{font-size:19px}
 .row.cst .amt{text-align:right}.row.cst .amt small{color:var(--faint);font-size:12px}
+.gcat+.gcat{margin-top:12px}
+.gtot{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--chip)}.gtot .t1,.gtot .amt .v{font-weight:700;font-size:17px}.gtot .amt .s{color:var(--muted)}
 .subs{background:var(--bg);padding:4px 16px 10px 66px;font-size:14px}
 .sr{position:relative;display:flex;justify-content:space-between;gap:12px;padding:8px 0}
 .sr+.sr{border-top:1px solid var(--line)}
@@ -765,35 +767,41 @@ function andamentoHTML(y){
     '<div class="aleg"><span><i class="dot be"></i>Entrate</span><span><i class="dot bu"></i>Uscite</span><span><i class="dot pv"></i>Uscite ' + (y - 1) + '</span><span><i class="dot pl"></i>Pianificate</span></div>' + det + '</div>';
 }
 
-/** Confronto con l'anno prima: testo "delta € · delta %" e colore (spesa in aumento = rosso, in calo = verde). */
-function confronto(v, p){
+/** Confronto con l'anno prima: testo "delta € · delta %" e colore. Uscite: in aumento = rosso; entrate (ent): in aumento = verde. */
+function confronto(v, p, ent){
   const d = r2(v - p), sg = d > 0 ? '+' : d < 0 ? '−' : '';
   if (!p) return { t: v > 0 ? 'nuova' : '', c: '' };
-  return { t: sg + mk(nf(d)) + ' €' + (p > 0 ? ' · ' + sg + Math.abs(Math.round(d / p * 100)) + '%' : ''), c: d > 0 ? 'neg' : d < 0 ? 'pos' : '' };
+  return { t: sg + mk(nf(d)) + ' €' + (p > 0 ? ' · ' + sg + Math.abs(Math.round(d / p * 100)) + '%' : ''), c: !d ? '' : (d > 0) === !!ent ? 'pos' : 'neg' };
 }
 function catStatHTML(){
-  const L = limitiPeriodo(), cur = {}, prev = {}, sub = {}, subP = {};
+  const L = limitiPeriodo(), nuovo = () => ({cur:{}, prev:{}, sub:{}, subP:{}}), G = {E: nuovo(), U: nuovo()};
   const agg = (o, r, v) => { const m = o[r.cat] = o[r.cat] || {}; m[r.sub] = (m[r.sub] || 0) + v; };
   for (const r of S.righe) {
-    if (r.stato === 'Pianificata' || isEnt(r)) continue;
-    const v = -valore(r);
-    if (r.data >= L.a && r.data <= L.b) { cur[r.cat] = (cur[r.cat] || 0) + v; agg(sub, r, v); }
-    else if (r.data >= L.pa && r.data <= L.pb) { prev[r.cat] = (prev[r.cat] || 0) + v; agg(subP, r, v); }
+    if (r.stato === 'Pianificata') continue;
+    const ent = isEnt(r), g = ent ? G.E : G.U, v = ent ? valore(r) : -valore(r);
+    if (r.data >= L.a && r.data <= L.b) { g.cur[r.cat] = (g.cur[r.cat] || 0) + v; agg(g.sub, r, v); }
+    else if (r.data >= L.pa && r.data <= L.pb) { g.prev[r.cat] = (g.prev[r.cat] || 0) + v; agg(g.subP, r, v); }
   }
-  const cats = Object.keys(cur).filter(c => r2(cur[c]) > 0)
-    .sort((a, b) => (cur[b] || 0) - (cur[a] || 0));
-  if (!cats.length) return '';
+  const gruppi = gruppoCatHTML('E', 'Entrate', G.E) + gruppoCatHTML('U', 'Uscite', G.U);
+  if (!gruppi) return '';
   const lab = S.mode === 'anno' ? String(S.y - 1) : cap(MESI[S.m - 1]) + ' ' + (S.y - 1);
-  return '<div class="sech"><b>Categorie</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div><div class="group">' + cats.map(c => {
-    const v = r2(cur[c] || 0), p = r2(prev[c] || 0), k = confronto(v, p), open = S.anaCat === c;
-    let h = '<button class="row cst" data-acat="' + esc(c) + '"><div class="ico">' + (ICONE[c] || '🔹') + '</div><div class="txt"><div class="t1">' + esc(c) + '</div>' +
-      '<div class="t2 ' + k.c + '">' + k.t + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p > 0 ? mk(eur(p)) : '') + '</small></div></button>';
-    if (open) {
-      // anche le voci presenti solo l'anno prima: così la somma dei delta torna con quello della categoria
-      const A = sub[c] || {}, B = subP[c] || {};
-      const ss = [...new Set(Object.keys(A).concat(Object.keys(B)))].map(n => [n, r2(A[n] || 0), r2(B[n] || 0)])
-        .filter(x => x[1] || x[2]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
-      h += '<div class="subs">' + ss.map(([n, sv, sp]) => { const q = confronto(sv, sp);
+  return '<div class="sech"><b>Categorie</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div>' + gruppi;
+}
+/** Un gruppo (E = entrate, U = uscite): riga di totale e categorie, ognuna apribile sulle sottocategorie.
+ *  Categorie e voci presenti solo l'anno prima restano in elenco: così la somma dei delta torna con il totale. */
+function gruppoCatHTML(id, nome, {cur, prev, sub, subP}){
+  const ent = id === 'E', unione = (A, B) => [...new Set(Object.keys(A).concat(Object.keys(B)))].map(n => [n, r2(A[n] || 0), r2(B[n] || 0)])
+    .filter(x => x[1] || x[2]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+  const cats = unione(cur, prev);
+  if (!cats.length) return '';
+  const tot = o => r2(Object.values(o).reduce((a, v) => a + v, 0)), tv = tot(cur), tp = tot(prev), tk = confronto(tv, tp, ent);
+  return '<div class="group gcat"><div class="gtot"><div class="txt"><div class="t1">' + nome + '</div><div class="t2 num ' + tk.c + '">' + tk.t + '</div></div>' +
+    '<div class="amt"><div class="v num">' + mk(eur(tv)) + '</div><div class="s num">' + (tp ? mk(eur(tp)) : '') + '</div></div></div>' + cats.map(([c, v, p]) => {
+    const k = confronto(v, p, ent), key = id + '|' + c;
+    let h = '<button class="row cst" data-acat="' + esc(key) + '"><div class="ico' + (ent ? ' in' : '') + '">' + (ICONE[c] || '🔹') + '</div><div class="txt"><div class="t1">' + esc(c) + '</div>' +
+      '<div class="t2 ' + k.c + '">' + k.t + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p ? mk(eur(p)) : '') + '</small></div></button>';
+    if (S.anaCat === key) {
+      h += '<div class="subs">' + unione(sub[c] || {}, subP[c] || {}).map(([n, sv, sp]) => { const q = confronto(sv, sp, ent);
         return '<div class="sr"><span class="si">' + (SUB_ICONE[n] || '·') + '</span><div class="sn"><div>' + esc(n) + '</div><div class="sd num ' + q.c + '">' + q.t + '</div></div>' +
           '<div class="sa num"><div>' + mk(eur(sv)) + '</div>' + (sp ? '<div class="sp">' + mk(eur(sp)) + '</div>' : '') + '</div></div>'; }).join('') +
         '<button class="vedi" data-filtro="cat:' + esc(c) + '" data-gomov="1">Vedi i movimenti</button></div>';
