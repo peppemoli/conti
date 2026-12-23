@@ -267,9 +267,13 @@ button.row .t2{white-space:normal}
 .prev tr.pi td{color:var(--muted)}.prev tr.tot td{font-weight:650}
 .psal{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 2px;font-size:15px}.psal b{font-size:19px}
 .row.cst .amt{text-align:right}.row.cst .amt small{color:var(--faint);font-size:12px}
-.subs{background:var(--bg);padding:6px 16px 10px 62px;font-size:14px}
-.subs>div{display:flex;justify-content:space-between;padding:5px 0}
-.subs .vedi{margin-top:6px;color:var(--brand);font-weight:500;font-size:14px;background:none;border:0;padding:4px 0}
+.subs{background:var(--bg);padding:4px 16px 10px 66px;font-size:14px}
+.sr{position:relative;display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+.sr+.sr{border-top:1px solid var(--line)}
+.sr .si{position:absolute;left:-30px;width:22px;text-align:center;color:var(--faint)}
+.sr .sn{min-width:0}.sr .sa{text-align:right;flex:none}
+.sr .sd{font-size:12.5px;margin-top:1px;color:var(--muted)}.sr .sd.pos{color:var(--pos)}.sr .sd.neg{color:var(--neg)}.sr .sp{font-size:12px;margin-top:1px;color:var(--faint)}
+.subs .vedi{margin-top:4px;color:var(--brand);font-weight:500;font-size:14px;background:none;border:0;padding:4px 0}
 
 .row.stip{cursor:pointer}.row.stip .s{color:var(--faint)}
 .stipd{background:var(--bg);padding-left:14px}
@@ -745,26 +749,37 @@ function andamentoHTML(y){
     '<div class="aleg"><span><i class="dot be"></i>Entrate</span><span><i class="dot bu"></i>Uscite</span><span><i class="dot pv"></i>Uscite ' + (y - 1) + '</span><span><i class="dot pl"></i>Pianificate</span></div>' + det + '</div>';
 }
 
+/** Confronto con l'anno prima: testo "delta € · delta %" e colore (spesa in aumento = rosso, in calo = verde). */
+function confronto(v, p){
+  const d = r2(v - p), sg = d > 0 ? '+' : d < 0 ? '−' : '';
+  if (!p) return { t: v > 0 ? 'nuova' : '', c: '' };
+  return { t: sg + mk(nf(d)) + ' €' + (p > 0 ? ' · ' + sg + Math.abs(Math.round(d / p * 100)) + '%' : ''), c: d > 0 ? 'neg' : d < 0 ? 'pos' : '' };
+}
 function catStatHTML(){
-  const L = limitiPeriodo(), cur = {}, prev = {}, sub = {};
+  const L = limitiPeriodo(), cur = {}, prev = {}, sub = {}, subP = {};
+  const agg = (o, r, v) => { const m = o[r.cat] = o[r.cat] || {}; m[r.sub] = (m[r.sub] || 0) + v; };
   for (const r of S.righe) {
     if (r.stato === 'Pianificata' || isEnt(r)) continue;
     const v = -valore(r);
-    if (r.data >= L.a && r.data <= L.b) { cur[r.cat] = (cur[r.cat] || 0) + v; (sub[r.cat] = sub[r.cat] || {})[r.sub] = ((sub[r.cat] || {})[r.sub] || 0) + v; }
-    else if (r.data >= L.pa && r.data <= L.pb) prev[r.cat] = (prev[r.cat] || 0) + v;
+    if (r.data >= L.a && r.data <= L.b) { cur[r.cat] = (cur[r.cat] || 0) + v; agg(sub, r, v); }
+    else if (r.data >= L.pa && r.data <= L.pb) { prev[r.cat] = (prev[r.cat] || 0) + v; agg(subP, r, v); }
   }
   const cats = Object.keys(cur).filter(c => r2(cur[c]) > 0)
     .sort((a, b) => (cur[b] || 0) - (cur[a] || 0));
   if (!cats.length) return '';
   const lab = S.mode === 'anno' ? String(S.y - 1) : cap(MESI[S.m - 1]) + ' ' + (S.y - 1);
   return '<div class="sech"><b>Categorie</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div><div class="group">' + cats.map(c => {
-    const v = r2(cur[c] || 0), p = r2(prev[c] || 0), d = r2(v - p), open = S.anaCat === c;
-    const dl = p > 0 ? (d > 0 ? '+' : d < 0 ? '−' : '') + mk(nf(d)) + ' € · ' + (d >= 0 ? '+' : '−') + Math.abs(Math.round(d / p * 100)) + '%' : (v > 0 ? 'nuova' : '');
+    const v = r2(cur[c] || 0), p = r2(prev[c] || 0), k = confronto(v, p), open = S.anaCat === c;
     let h = '<button class="row cst" data-acat="' + esc(c) + '"><div class="ico">' + (ICONE[c] || '🔹') + '</div><div class="txt"><div class="t1">' + esc(c) + '</div>' +
-      '<div class="t2 ' + (d > 0 && p > 0 ? 'neg' : d < 0 ? 'pos' : '') + '">' + dl + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p > 0 ? mk(eur(p)) : '') + '</small></div></button>';
+      '<div class="t2 ' + k.c + '">' + k.t + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p > 0 ? mk(eur(p)) : '') + '</small></div></button>';
     if (open) {
-      const ss = Object.entries(sub[c] || {}).filter(x => r2(x[1]) > 0).sort((a, b) => b[1] - a[1]);
-      h += '<div class="subs">' + ss.map(x => '<div><span>' + (SUB_ICONE[x[0]] || '·') + ' ' + esc(x[0]) + '</span><span class="num">' + mk(eur(r2(x[1]))) + '</span></div>').join('') +
+      // anche le voci presenti solo l'anno prima: così la somma dei delta torna con quello della categoria
+      const A = sub[c] || {}, B = subP[c] || {};
+      const ss = [...new Set(Object.keys(A).concat(Object.keys(B)))].map(n => [n, r2(A[n] || 0), r2(B[n] || 0)])
+        .filter(x => x[1] || x[2]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+      h += '<div class="subs">' + ss.map(([n, sv, sp]) => { const q = confronto(sv, sp);
+        return '<div class="sr"><span class="si">' + (SUB_ICONE[n] || '·') + '</span><div class="sn"><div>' + esc(n) + '</div><div class="sd num ' + q.c + '">' + q.t + '</div></div>' +
+          '<div class="sa num"><div>' + mk(eur(sv)) + '</div>' + (sp ? '<div class="sp">' + mk(eur(sp)) + '</div>' : '') + '</div></div>'; }).join('') +
         '<button class="vedi" data-filtro="cat:' + esc(c) + '" data-gomov="1">Vedi i movimenti</button></div>';
     }
     return h;
