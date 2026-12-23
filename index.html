@@ -229,6 +229,7 @@ nav.tabs .nl svg,nav.tabs .nr svg{width:25px;height:25px;stroke-width:1.8}
 .leg .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .leg .pc{flex:none;color:var(--muted);font-size:12.5px}
 .leg b{flex:none;font-weight:600}
+.leg .ris .nm{font-weight:600}.leg .ris b{color:var(--pos)}.leg .ris.no b{color:var(--neg)}.leg .tote{color:var(--muted);font-size:13.5px}
 .bars{display:flex;align-items:flex-end;gap:3px;height:140px;padding-top:12px}
 .bars i{flex:1;background:#3B82F6;border-radius:4px 4px 0 0;min-height:0}
 .bl{display:flex;gap:3px;margin-top:6px;font-size:10px;color:var(--muted)}
@@ -267,6 +268,8 @@ button.row .t2{white-space:normal}
 .prev tr.pi td{color:var(--muted)}.prev tr.tot td{font-weight:650}
 .psal{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 2px;font-size:15px}.psal b{font-size:19px}
 .row.cst .amt{text-align:right}.row.cst .amt small{color:var(--faint);font-size:12px}
+.gcat+.gcat{margin-top:12px}
+.gtot{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--chip)}.gtot .t1,.gtot .amt .v{font-weight:700;font-size:17px}.gtot .amt .s{color:var(--muted)}
 .subs{background:var(--bg);padding:4px 16px 10px 66px;font-size:14px}
 .sr{position:relative;display:flex;justify-content:space-between;gap:12px;padding:8px 0}
 .sr+.sr{border-top:1px solid var(--line)}
@@ -607,26 +610,41 @@ function movHTML(sel){
     : '<div class="empty">Nessun movimento in questo periodo.</div>');
 }
 
-// Analisi: ciambella per categoria e barre
-const COLORI = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#14B8A6'];
+// Analisi: ciambella per categoria (con il risparmio) e barre. Il verde è riservato al risparmio.
+const COLORI = ['#3B82F6', '#06B6D4', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#A16207'];
+/** Con entrate che coprono le uscite l'anello intero sono le entrate: categorie + risparmio (entrate − uscite).
+ *  Altrimenti l'anello sono le sole uscite e sotto si legge di quanto superano le entrate. */
 function ciambellaHTML(){
-  const L = limitiPeriodo();
-  let voci = Object.entries(spesePer(L.a, L.f)).filter(e => e[1] > 0).sort((x, y) => y[1] - x[1]);
-  const tot = r2(voci.reduce((a, e) => a + e[1], 0));
-  if (!(tot > 0)) return '<div class="empty">Nessuna uscita in questo periodo.</div>';
-  if (voci.length > 7) voci = voci.slice(0, 6).concat([['Altre', r2(voci.slice(6).reduce((a, e) => a + e[1], 0))]]);
+  const L = limitiPeriodo(), tutte = Object.entries(spesePer(L.a, L.f));
+  let voci = tutte.filter(e => e[1] > 0).sort((x, y) => y[1] - x[1]);
+  const lordo = voci.reduce((a, e) => a + e[1], 0);
+  if (!(r2(lordo) > 0)) return '<div class="empty">Nessuna uscita in questo periodo.</div>';
+  const usc = tutte.reduce((a, e) => a + e[1], 0), rimb = r2(usc - lordo);   // rimb: categorie chiuse in negativo (più rimborsi che spese)
+  let ent = 0;
+  for (const r of S.righe) if (r.stato !== 'Pianificata' && isEnt(r) && r.data >= L.a && r.data <= L.f) ent += valore(r);
+  const risp = r2(ent - usc), suEnt = ent > 0 && risp >= 0;
+  if (voci.length > 7) voci = voci.slice(0, 6).concat([['Altre', voci.slice(6).reduce((a, e) => a + e[1], 0)]]);
+  const fette = voci.map((e, i) => ({ nome: e[0], v: e[1], col: e[0] === 'Altre' ? '#9CA3AF' : COLORI[i % COLORI.length] }));
+  if (suEnt && risp > 0) fette.push({ nome: 'Risparmio', v: risp, col: 'var(--pos)' });
+  const giro = fette.reduce((a, x) => a + x.v, 0), base = suEnt ? ent : usc;
+  const perc = v => base > 0 ? Math.round(v / base * 100) + '%' : '';
   let acc = 0;
-  const parti = voci.map((e, i) => {
-    const p = e[1] / tot * 100, col = e[0] === 'Altre' ? '#9CA3AF' : COLORI[i % COLORI.length], len = Math.max(p - (voci.length > 1 ? 0.7 : 0), 0.05);
-    const s = '<circle cx="21" cy="21" r="15.9155" fill="none" stroke="' + col + '" stroke-width="6" stroke-dasharray="' + len.toFixed(2) + ' ' + (100 - len).toFixed(2) +
+  const archi = fette.map(x => {
+    const p = x.v / giro * 100, len = Math.max(p - (fette.length > 1 ? 0.7 : 0), 0.05);
+    const s = '<circle cx="21" cy="21" r="15.9155" fill="none" stroke="' + x.col + '" stroke-width="6" stroke-dasharray="' + len.toFixed(2) + ' ' + (100 - len).toFixed(2) +
       '" stroke-dashoffset="' + (25 - acc).toFixed(2) + '"/>';
-    acc += p; return { s, col, nome: e[0], v: e[1], p };
-  });
-  return '<div class="sech"><b>Uscite per categoria</b></div><div class="group pad"><div class="donutw"><svg viewBox="0 0 42 42" role="img" aria-label="Uscite per categoria">' +
-    '<circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--chip)" stroke-width="6"/>' + parti.map(x => x.s).join('') + '</svg>' +
-    '<div class="dc"><span>Totale uscite</span><b class="num">' + eur(tot) + '</b></div></div>' +
-    '<div class="leg">' + parti.map(x => '<div><i style="background:' + x.col + '"></i><span class="nm">' + (ICONE[x.nome] ? ICONE[x.nome] + ' ' : '') + esc(x.nome) + '</span><span class="pc num">' +
-      Math.round(x.p) + '%</span><b class="num">' + eur(x.v) + '</b></div>').join('') + '</div></div>';
+    acc += p; return s;
+  }).join('');
+  const riga = (col, ico, nome, v, cls) => '<div' + (cls ? ' class="' + cls + '"' : '') + '><i style="background:' + col + '"></i><span class="nm">' + (ico ? ico + ' ' : '') + esc(nome) +
+    '</span><span class="pc num">' + perc(v) + '</span><b class="num">' + mk(eur(v)) + '</b></div>';
+  return '<div class="sech"><b>Uscite per categoria</b><span>' + (suEnt ? '% delle entrate' : '% delle uscite') + '</span></div><div class="group pad"><div class="donutw">' +
+    '<svg viewBox="0 0 42 42" role="img" aria-label="Uscite per categoria' + (suEnt ? ' e risparmio' : '') + '">' +
+    '<circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--chip)" stroke-width="6"/>' + archi + '</svg>' +
+    '<div class="dc"><span>Totale uscite</span><b class="num">' + mk(eur(usc)) + '</b></div></div>' +
+    '<div class="leg">' + fette.filter(x => x.nome !== 'Risparmio').map(x => riga(x.col, ICONE[x.nome], x.nome, x.v)).join('') +
+    (rimb < 0 ? riga('transparent', '', 'Rimborsi oltre la spesa', rimb) : '') +
+    (suEnt ? riga('var(--pos)', '', 'Risparmio', risp, 'ris') + '<div class="tote"><span class="nm">Totale entrate</span><b class="num">' + mk(eur(ent)) + '</b></div>'
+      : ent > 0 ? '<div class="ris no"><i></i><span class="nm">Speso oltre le entrate</span><b class="num">' + mk(eur(-risp)) + '</b></div>' : '') + '</div></div>';
 }
 function barreHTML(){
   const mese = S.mode !== 'anno', pre = mese ? S.y + '-' + String(S.m).padStart(2, '0') + '-' : S.y + '-';
@@ -749,35 +767,41 @@ function andamentoHTML(y){
     '<div class="aleg"><span><i class="dot be"></i>Entrate</span><span><i class="dot bu"></i>Uscite</span><span><i class="dot pv"></i>Uscite ' + (y - 1) + '</span><span><i class="dot pl"></i>Pianificate</span></div>' + det + '</div>';
 }
 
-/** Confronto con l'anno prima: testo "delta € · delta %" e colore (spesa in aumento = rosso, in calo = verde). */
-function confronto(v, p){
+/** Confronto con l'anno prima: testo "delta € · delta %" e colore. Uscite: in aumento = rosso; entrate (ent): in aumento = verde. */
+function confronto(v, p, ent){
   const d = r2(v - p), sg = d > 0 ? '+' : d < 0 ? '−' : '';
   if (!p) return { t: v > 0 ? 'nuova' : '', c: '' };
-  return { t: sg + mk(nf(d)) + ' €' + (p > 0 ? ' · ' + sg + Math.abs(Math.round(d / p * 100)) + '%' : ''), c: d > 0 ? 'neg' : d < 0 ? 'pos' : '' };
+  return { t: sg + mk(nf(d)) + ' €' + (p > 0 ? ' · ' + sg + Math.abs(Math.round(d / p * 100)) + '%' : ''), c: !d ? '' : (d > 0) === !!ent ? 'pos' : 'neg' };
 }
 function catStatHTML(){
-  const L = limitiPeriodo(), cur = {}, prev = {}, sub = {}, subP = {};
+  const L = limitiPeriodo(), nuovo = () => ({cur:{}, prev:{}, sub:{}, subP:{}}), G = {E: nuovo(), U: nuovo()};
   const agg = (o, r, v) => { const m = o[r.cat] = o[r.cat] || {}; m[r.sub] = (m[r.sub] || 0) + v; };
   for (const r of S.righe) {
-    if (r.stato === 'Pianificata' || isEnt(r)) continue;
-    const v = -valore(r);
-    if (r.data >= L.a && r.data <= L.b) { cur[r.cat] = (cur[r.cat] || 0) + v; agg(sub, r, v); }
-    else if (r.data >= L.pa && r.data <= L.pb) { prev[r.cat] = (prev[r.cat] || 0) + v; agg(subP, r, v); }
+    if (r.stato === 'Pianificata') continue;
+    const ent = isEnt(r), g = ent ? G.E : G.U, v = ent ? valore(r) : -valore(r);
+    if (r.data >= L.a && r.data <= L.b) { g.cur[r.cat] = (g.cur[r.cat] || 0) + v; agg(g.sub, r, v); }
+    else if (r.data >= L.pa && r.data <= L.pb) { g.prev[r.cat] = (g.prev[r.cat] || 0) + v; agg(g.subP, r, v); }
   }
-  const cats = Object.keys(cur).filter(c => r2(cur[c]) > 0)
-    .sort((a, b) => (cur[b] || 0) - (cur[a] || 0));
-  if (!cats.length) return '';
+  const gruppi = gruppoCatHTML('E', 'Entrate', G.E) + gruppoCatHTML('U', 'Uscite', G.U);
+  if (!gruppi) return '';
   const lab = S.mode === 'anno' ? String(S.y - 1) : cap(MESI[S.m - 1]) + ' ' + (S.y - 1);
-  return '<div class="sech"><b>Categorie</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div><div class="group">' + cats.map(c => {
-    const v = r2(cur[c] || 0), p = r2(prev[c] || 0), k = confronto(v, p), open = S.anaCat === c;
-    let h = '<button class="row cst" data-acat="' + esc(c) + '"><div class="ico">' + (ICONE[c] || '🔹') + '</div><div class="txt"><div class="t1">' + esc(c) + '</div>' +
-      '<div class="t2 ' + k.c + '">' + k.t + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p > 0 ? mk(eur(p)) : '') + '</small></div></button>';
-    if (open) {
-      // anche le voci presenti solo l'anno prima: così la somma dei delta torna con quello della categoria
-      const A = sub[c] || {}, B = subP[c] || {};
-      const ss = [...new Set(Object.keys(A).concat(Object.keys(B)))].map(n => [n, r2(A[n] || 0), r2(B[n] || 0)])
-        .filter(x => x[1] || x[2]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
-      h += '<div class="subs">' + ss.map(([n, sv, sp]) => { const q = confronto(sv, sp);
+  return '<div class="sech"><b>Categorie</b><span>vs ' + esc(lab) + (L.b < L.f ? ' (stesso periodo)' : '') + '</span></div>' + gruppi;
+}
+/** Un gruppo (E = entrate, U = uscite): riga di totale e categorie, ognuna apribile sulle sottocategorie.
+ *  Categorie e voci presenti solo l'anno prima restano in elenco: così la somma dei delta torna con il totale. */
+function gruppoCatHTML(id, nome, {cur, prev, sub, subP}){
+  const ent = id === 'E', unione = (A, B) => [...new Set(Object.keys(A).concat(Object.keys(B)))].map(n => [n, r2(A[n] || 0), r2(B[n] || 0)])
+    .filter(x => x[1] || x[2]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+  const cats = unione(cur, prev);
+  if (!cats.length) return '';
+  const tot = o => r2(Object.values(o).reduce((a, v) => a + v, 0)), tv = tot(cur), tp = tot(prev), tk = confronto(tv, tp, ent);
+  return '<div class="group gcat"><div class="gtot"><div class="txt"><div class="t1">' + nome + '</div><div class="t2 num ' + tk.c + '">' + tk.t + '</div></div>' +
+    '<div class="amt"><div class="v num">' + mk(eur(tv)) + '</div><div class="s num">' + (tp ? mk(eur(tp)) : '') + '</div></div></div>' + cats.map(([c, v, p]) => {
+    const k = confronto(v, p, ent), key = id + '|' + c;
+    let h = '<button class="row cst" data-acat="' + esc(key) + '"><div class="ico' + (ent ? ' in' : '') + '">' + (ICONE[c] || '🔹') + '</div><div class="txt"><div class="t1">' + esc(c) + '</div>' +
+      '<div class="t2 ' + k.c + '">' + k.t + '</div></div><div class="amt"><div class="num">' + mk(eur(v)) + '</div><small class="num">' + (p ? mk(eur(p)) : '') + '</small></div></button>';
+    if (S.anaCat === key) {
+      h += '<div class="subs">' + unione(sub[c] || {}, subP[c] || {}).map(([n, sv, sp]) => { const q = confronto(sv, sp, ent);
         return '<div class="sr"><span class="si">' + (SUB_ICONE[n] || '·') + '</span><div class="sn"><div>' + esc(n) + '</div><div class="sd num ' + q.c + '">' + q.t + '</div></div>' +
           '<div class="sa num"><div>' + mk(eur(sv)) + '</div>' + (sp ? '<div class="sp">' + mk(eur(sp)) + '</div>' : '') + '</div></div>'; }).join('') +
         '<button class="vedi" data-filtro="cat:' + esc(c) + '" data-gomov="1">Vedi i movimenti</button></div>';
