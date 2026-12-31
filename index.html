@@ -244,6 +244,8 @@ button.row .t2{white-space:normal}
 .sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
 .sw.on{background:var(--brand)}.sw.on::after{left:21px}
 .setbox{padding:12px 16px}
+.nettob{padding:16px 16px 0}
+.amtin.bu input{font-size:22px}.amtin.bu span{font-size:18px}
 .foot{text-align:center;font-size:12.5px;color:var(--faint);padding:22px 16px 0}
 
 /* Statistiche */
@@ -352,11 +354,11 @@ const ICONE = {
   'Abbigliamento':'👕','Animali':'🐾','Auto':'🚗','Banca':'🏦','Bar e ristoranti':'🍽️','Casa':'🏠','Cultura e svago':'🎭',
   'Figlio':'🧸','Moto':'🏍️','Persona':'💈','Regali':'🎁','Salute':'🩺','Spesa':'🛒','Sport':'🏃','Straordinarie':'🛋️',
   'Tasse e documenti':'📄','Trasporti':'🚇','Utenze e abbonamenti':'💡','Varie':'📦','Viaggi':'✈️','Matrimonio':'💍',
-  'Benefit e sussidi':'🎫','Regali ricevuti':'🎁','Ricavi da vendite':'🏷️','Rimborsi':'↩️','Stipendio':'💼','Vincite':'🍀','Prestito ricevuto':'🤝'
+  'Benefit e sussidi':'🎫','Regali ricevuti':'🎁','Ricavi da vendite':'🏷️','Rimborsi':'↩️','Stipendio':'💼','Vincite':'🍀','Prestito ricevuto':'🤝','Buoni pasto':'🎟️'
 };
 const SUB_ICONE = {'Carburante':'⛽','Benzina':'⛽','Mutuo':'🏠','Pulizie':'🧽','Babysitter':'🧸','Farmacia':'💊','Dentista':'🦷',
   'Luce':'💡','Gas':'🔥','Internet':'📶','Telefono':'📱','Abbonamenti digitali':'📺','Voli':'✈️','Alloggio':'🛏️','Padel':'🎾','Sci':'⛷️',
-  'Bar e drink':'☕','Pranzi e cene':'🍽️','Taxi e Uber':'🚕','Treni':'🚆','Parcheggi':'🅿️','Tab':'🚬','Trattenute':'🧾','Welfare aziendale':'🎫'};
+  'Bar e drink':'☕','Pranzi e cene':'🍽️','Mensa':'🍱','Taxi e Uber':'🚕','Treni':'🚆','Parcheggi':'🅿️','Tab':'🚬','Trattenute':'🧾','Welfare aziendale':'🎫'};
 
 // ---------- utilità ----------
 const $ = s => document.querySelector(s);
@@ -382,9 +384,9 @@ const S = {
   token: ls.get(K_TOKEN, ''),
   dati: null, righe: [], serie: {}, oggi: '', loading: false, errore: '',
   mode: pref.mode || 'mese', vista: pref.vista || 'mia', y: 0, m: 0, limite: 400,
-  tab: 'home', apriStip: '', anaM: -1, anaCat: '', filtro: '', nascondi: !!pref.nascondi, tema: pref.tema || 'auto'
+  tab: 'home', apriStip: '', anaM: -1, anaCat: '', filtro: '', nascondi: !!pref.nascondi, netto: !!pref.netto, tema: pref.tema || 'auto'
 };
-function salvaPref(){ ls.set(K_PREF, JSON.stringify({mode:S.mode, vista:S.vista, nascondi:S.nascondi, tema:S.tema})); }
+function salvaPref(){ ls.set(K_PREF, JSON.stringify({mode:S.mode, vista:S.vista, nascondi:S.nascondi, netto:S.netto, tema:S.tema})); }
 function applicaTema(){ const h = document.documentElement; if (S.tema === 'scuro' || S.tema === 'chiaro') h.setAttribute('data-tema', S.tema); else h.removeAttribute('data-tema'); }
 applicaTema();
 
@@ -392,17 +394,60 @@ applicaTema();
 function prepara(d){
   const t = new Date(); S.dati = d; S.oggi = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
   S.righe = d.righe.map(r => ({ id:r[0], data:r[1], cat:r[2], sub:r[3], nota:r[4], imp:r[5], perc:r[6], segno:r[7], stato:r[8], serie:r[9], sez:r[10],
-    tipo:r[11] || (r[7] > 0 ? 'Entrata' : 'Uscita'), evento:r[12] || '', det:r[13] || '', man:r[14] === 'SI', k: norm(r[2] + ' ' + r[3] + ' ' + r[4] + ' ' + (r[12] || '')) }));
+    tipo:r[11] || (r[7] > 0 ? 'Entrata' : 'Uscita'), evento:r[12] || '', det:r[13] || '', man:r[14] === 'SI', buoni:Number(r[15]) || 0, k: norm(r[2] + ' ' + r[3] + ' ' + r[4] + ' ' + (r[12] || '')) }));
   S.righe.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : (a.id < b.id ? 1 : -1));
   S.righe.forEach(r => { if (r.stato === 'Pianificata' && r.data <= S.oggi) r.stato = 'Valida'; });   // conta dal giorno in cui accade
   S.serie = {};
   (d.ric || []).forEach(x => { S.serie[x[0]] = {id:x[0], freq:x[1], inizio:x[2], fine:x[3], stato:x[4], tipo:x[5], cat:x[6], sub:x[7], imp:x[8], perc:x[9], nota:x[10]}; });
   if (!S.y) { const [y, m] = S.oggi.split('-').map(Number); S.y = y; S.m = m; }
 }
+// ---------- buoni pasto ----------
+// Una spesa pagata (anche solo in parte) con i buoni porta l'importo in r.buoni. L'entrata "Buoni pasto" è calcolata da lì
+// (stesso importo e stessa quota, riga "auto"): se la spesa cambia o si annulla, l'entrata la segue.
+const BUONI_DAL = '2027-01-01', BUONI_CAT = ['Spesa', 'Bar e ristoranti'];
+let NETTO = false;                                            // true solo mentre si disegna una vista "al netto dei buoni"
+const conNetto = f => { NETTO = S.netto; try { return f(); } finally { NETTO = false; } };
+const usoBuoni = r => r.cat === 'Spesa' ? 'Spesa' : r.sub === 'Mensa' ? 'Mensa' : 'Altro';
+function conEntrateBuoni(righe){
+  if (!righe.some(r => r.auto || r.buoni > 0)) return righe;
+  const out = [];
+  for (const r of righe) {
+    if (r.auto) continue;
+    out.push(r);
+    if (r.buoni > 0) { const uso = usoBuoni(r);
+      out.push({ id:r.id + '#B', origine:r.id, auto:true, data:r.data, cat:'Buoni pasto', sub:uso, nota:'', imp:r.buoni, perc:r.perc, segno:1, stato:r.stato,
+        serie:'', sez:'Entrate', tipo:'Entrata', evento:r.evento, det:'', man:false, buoni:0, k:norm('buoni pasto ' + uso + ' ' + (r.evento || '')) }); }
+  }
+  return out;
+}
+const haBuoni = (da, a) => S.righe.some(r => r.auto && r.data >= da && r.data <= a);
+const numBuoni = v => { const n = v / ((S.liste && S.liste.buoni) || 7); return n.toFixed(Math.abs(n - Math.round(n)) < 0.005 ? 0 : 1).replace('.', ','); };
+const quantiBuoni = v => { const n = numBuoni(v); return n + (n === '1' ? ' buono' : ' buoni'); };
+/** Campo "di cui buoni pasto" (pre = f nel nuovo movimento, e nella modifica). Compare solo se il server lo gestisce (v19). */
+function campoBuoniHTML(pre, val){
+  const u = Number(S.liste.buoni), v = numero(val);
+  return '<div id="' + pre + 'BoxB"><div class="lab" style="margin-top:18px">Di cui buoni pasto</div><label class="amtin bu"><input id="' + pre + 'Buoni" inputmode="decimal" placeholder="0,00" value="' + esc(val) + '" autocomplete="off"><span>€</span></label>' +
+    '<div class="chips" style="margin-top:8px">' + [0, 1, 2, 3, 4].map(n => '<button class="chip' + (Math.abs(v - n * u) < 0.005 ? ' on' : '') + '" data-buoni="' + (n ? String(n * u).replace('.', ',') : '') + '">' +
+      (n ? n + ' · ' + String(n * u).replace('.', ',') + ' €' : 'Nessuno') + '</button>').join('') + '</div><div class="hint" id="' + pre + 'HintB"></div></div>';
+}
+/** Aggiorna il campo mentre si scrive; false se i buoni superano l'importo. */
+function controllaBuoni(pre, imp, val, data){
+  const box = $('#' + pre + 'BoxB');
+  if (!box) return true;
+  const ok = data >= BUONI_DAL, b = numero(val), troppo = b > imp + 0.004;
+  box.style.display = ok ? '' : 'none';
+  if (!ok) return true;
+  box.querySelectorAll('[data-buoni]').forEach(x => x.classList.toggle('on', Math.abs(numero(x.dataset.buoni) - b) < 0.005));
+  const h = $('#' + pre + 'HintB');
+  h.className = 'hint' + (b && imp && troppo ? ' neg' : '');
+  h.textContent = !b || !imp ? '' : troppo ? 'I buoni superano l\'importo totale' : quantiBuoni(b) + ' · resto pagato ' + eur(imp - b);
+  return !(b && troppo);
+}
+
 // Dal 1/1/2027 la tua quota resta esatta (es. 9,115) e si arrotonda solo quello che si vede, totali compresi;
 // fino al 2026 la quota di ogni riga è arrotondata al centesimo, come registrata allora.
 const QUOTA_ESATTA_DAL = '2027-01-01';
-const valore = r => { const v = (S.vista === 'mia' ? r.imp * r.perc : r.imp) * r.segno; return r.data >= QUOTA_ESATTA_DAL ? v : r2(v); };
+const valore = r => { const i = NETTO ? (r.auto ? 0 : r.imp - (r.buoni || 0)) : r.imp, v = (S.vista === 'mia' ? i * r.perc : i) * r.segno; return r.data >= QUOTA_ESATTA_DAL ? v : r2(v); };
 const inPeriodo = r => S.mode === 'anno' ? r.data.startsWith(S.y + '-') : r.data.startsWith(S.y + '-' + String(S.m).padStart(2,'0') + '-');
 
 // ---------- dati ----------
@@ -439,7 +484,7 @@ const ICO = {
   sliders:'<svg viewBox="0 0 24 24"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="17.5" cy="18" r="2.2"/></svg>',
   esci:'<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>'
 };
-function icona(r){ return SUB_ICONE[r.sub] || ICONE[r.cat] || (r.segno > 0 ? '💶' : '🔹'); }
+function icona(r){ if (r.auto) return ICONE['Buoni pasto']; return SUB_ICONE[r.sub] || ICONE[r.cat] || (r.segno > 0 ? '💶' : '🔹'); }
 const pulisci = s => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 function aggiornaIcone(){                                   // icone scelte nel foglio Categorie (colonna J)
   if (!S.liste) return;
@@ -450,7 +495,7 @@ function rigaHTML(r){
   const v = valore(r), alt = r2((S.vista === 'mia' ? r.imp : r.imp * r.perc) * r.segno);
   const fam = r.perc > 0 && r.perc < 1;
   const rep = r.serie && S.serie[r.serie] ? '<span class="rep">⟳ ' + esc(S.serie[r.serie].freq) + '</span>' : '';
-  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.man ? '✎ modificata' : '', r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
+  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.buoni ? '🎟️ buoni ' + eur(r.buoni) : '', r.auto ? 'automatica' : '', r.man ? '✎ modificata' : '', r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
   const s = fam ? '<div class="s num">' + (S.vista === 'mia' ? 'tot. ' : 'tua ') + eur(Math.abs(alt)).replace('−','') + '</div>' : '';
   return '<div class="row' + (r.stato === 'Pianificata' ? ' plan' : '') + '" data-id="' + esc(r.id) + '">' +
     '<div class="ico' + (r.segno > 0 ? ' in' : '') + '" aria-hidden="true">' + icona(r) + '</div>' +
@@ -574,13 +619,13 @@ function homeHTML(){
   const pros = S.righe.filter(r => r.stato === 'Pianificata').slice(-3).reverse();
   return (pros.length ? '<div class="sech"><b>In arrivo</b><span>non ancora nei totali</span></div>' + listaHTML(pros, null, 3) : '') +
     (ult.length ? '<div class="sech"><b>Ultimi movimenti</b><button data-tab="mov">Vedi tutti</button></div>' + listaHTML(ult, null, 6) : '') +
-    categorieHTML();
+    conNetto(categorieHTML);
 }
 function categorieHTML(){
   const L = limitiPeriodo(), cur = spesePer(L.a, L.b), prev = spesePer(L.pa, L.pb);
   const top = Object.entries(cur).filter(e => e[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, 5);
   if (!top.length) return '';
-  return '<div class="sech"><b>Categorie</b><span>vs stesso periodo anno scorso</span></div><div class="group pad">' + top.map(([c, v]) => {
+  return '<div class="sech"><b>Categorie</b><span>' + (S.netto && haBuoni(L.pa, L.b) ? 'al netto dei buoni, ' : '') + 'vs stesso periodo anno scorso</span></div><div class="group pad">' + top.map(([c, v]) => {
     const p = prev[c] > 0 ? v / prev[c] * 100 : null, over = p !== null && p > 100;
     return '<div class="cb"><div class="cbh"><span class="cbn"><i>' + (ICONE[c] || '🔹') + '</i>' + esc(c) + '</span>' +
       '<span class="num">' + eur(v) + (p !== null ? ' <small>/ ' + eur(prev[c]) + '</small>' : '') + '</span></div>' +
@@ -840,7 +885,24 @@ function stipendioHTML(){
     riga('Lordo', cur.Lordo, prev.Lordo) + riga('Trattenute', cur.Trattenute, prev.Trattenute) + riga('Netto', cur.Lordo + cur.Trattenute, prev.Lordo + prev.Trattenute, true) +
     (cur.Tred || prev.Tred ? riga('di cui tredicesima (netto)', cur.Tred, prev.Tred) : '') + '</div>';
 }
-const analisiHTML = () => kpiHTML(S.y) + stipendioHTML() + andamentoHTML(S.y) + previsioneHTML(S.y) + catStatHTML() + ciambellaHTML();
+/** Interruttore della vista: compare quando ci sono buoni nell'anno scelto o in quello prima. */
+function nettoHTML(){
+  if (!haBuoni((S.y - 1) + '-01-01', S.y + '-12-31')) return '';
+  return '<div class="nettob"><div class="seg3">' + [['0', 'Con i buoni pasto'], ['1', 'Al netto dei buoni']].map(x => '<button data-netto="' + x[0] + '" class="' + ((x[0] === '1') === S.netto ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>' +
+    (S.netto ? '<div class="hint">Solo quanto pagato di tasca tua, come nello storico fino al 2026. Il saldo non cambia.</div>' : '') + '</div>';
+}
+/** Riepilogo del periodo: numero e valore pieno dei buoni usati, divisi per uso. */
+function buoniHTML(){
+  const L = limitiPeriodo(), m = {};
+  for (const r of S.righe) if (r.auto && r.stato !== 'Pianificata' && r.data >= L.a && r.data <= L.b) m[r.sub] = (m[r.sub] || 0) + r.imp;
+  const usi = ['Mensa', 'Spesa', 'Altro'].filter(k => m[k] || k !== 'Altro'), tot = r2(usi.reduce((a, k) => a + (m[k] || 0), 0));
+  if (!tot) return '';
+  const riga = (k, v, b) => '<div class="srow' + (b ? ' tot' : '') + '"><span>' + k + ' <small class="hint">' + quantiBuoni(v) + '</small></span><span class="num">' + mk(eur(v)) + '</span></div>';
+  return '<div class="sech"><b>Buoni pasto usati</b><span>valore pieno</span></div><div class="group pad">' +
+    usi.map(k => riga({Mensa:'🍱 Mensa', Spesa:'🛒 Spesa', Altro:'🍽️ Altro'}[k], m[k] || 0)).join('') + riga('Totale', tot, true) + '</div>';
+}
+const analisiHTML = () => nettoHTML() + conNetto(analisiCorpo);
+const analisiCorpo = () => kpiHTML(S.y) + buoniHTML() + stipendioHTML() + andamentoHTML(S.y) + previsioneHTML(S.y) + catStatHTML() + ciambellaHTML();
 
 
 // Impostazioni
@@ -858,7 +920,7 @@ function impHTML(){
     '<div class="setbox"><div class="lab">Tema</div><div class="seg3">' + [['auto', 'Automatico'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(x =>
       '<button data-tema="' + x[0] + '" class="' + (S.tema === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div></div>' +
     '<div class="sech"><b>Account</b></div><div class="group">' + riga('esci', ICO.esci, 'Esci', 'Cancella dati e accesso da questo dispositivo', '', 'out') + '</div>' +
-    '<div class="foot">Conti · ' + S.righe.length + ' movimenti' + (coda().length ? ' · ' + coda().length + ' in coda' : '') + '</div>';
+    '<div class="foot">Conti · ' + S.righe.filter(r => !r.auto).length + ' movimenti' + (coda().length ? ' · ' + coda().length + ' in coda' : '') + '</div>';
 }
 function esci(){
   const n = coda().length;
@@ -867,6 +929,7 @@ function esci(){
 }
 
 function render(){
+  S.righe = conEntrateBuoni(S.righe);
   const app = $('#app');
   if (!S.token) { app.innerHTML = setupHTML(); bindSetup(); return; }
   if (!S.dati) { app.innerHTML = '<div class="setup"><h1>Conti</h1><p>' + (S.errore ? esc(S.errore) : 'Scarico i dati…') + '</p>' +
@@ -1022,14 +1085,14 @@ function aggiungiLocale(r){                                   // la riga compare
   const tratt = isTratt({cat:pulisci(r.categoria || ''), sub:r.sottocategoria || ''});
   const segno = r.tipo === 'Entrata' ? (tratt ? -1 : 1) : r.tipo === 'Storno' ? 1 : -1;
   S.righe.unshift({ id:r.id, data:r.data, cat:pulisci(r.categoria), sub:r.sottocategoria || 'Generica', nota:r.nota || '', imp:numero(r.importo), perc:numero(r.perc) / 100,
-    segno, stato: r.data > S.oggi ? 'Pianificata' : 'Valida', serie:'', sez: r.tipo === 'Entrata' ? (tratt ? 'Rettifica' : 'Entrate') : 'Uscite', tipo:r.tipo, evento:'', det:'', k:'' });
+    segno, stato: r.data > S.oggi ? 'Pianificata' : 'Valida', serie:'', sez: r.tipo === 'Entrata' ? (tratt ? 'Rettifica' : 'Entrate') : 'Uscite', tipo:r.tipo, evento:'', det:'', buoni:r.buoni === 'TUTTO' ? numero(r.importo) : numero(r.buoni), k:'' });
   S.righe.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
 }
 const numero = x => { let s = String(x == null ? '' : x).replace(/[\s€%]/g, '').replace(/[^\d.,-].*$/, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); return parseFloat(s) || 0; };
 
 // ---------- inserimento: modulo ----------
 let F = null;
-function nuovoF(){ return { tipo:'Uscita', imp:'', perc:'100% personale', cat:'', catNuova:'', sub:'Generica', subNuova:'', nota:'', data:S.oggi, rip:'Mai', fine:'', det:'' }; }
+function nuovoF(){ return { tipo:'Uscita', imp:'', buoni:'', perc:'100% personale', cat:'', catNuova:'', sub:'Generica', subNuova:'', nota:'', data:S.oggi, rip:'Mai', fine:'', det:'' }; }
 function apriNuovo(tipo){
   if (!S.liste) { toast('Scarico categorie e preferiti…'); caricaListe(); return; }
   F = F && F.tenere ? F : nuovoF(); F.tenere = false;
@@ -1080,6 +1143,7 @@ function renderNuovo(){
     (F.mod ? '' : '<div class="links"><button data-act="evento">🏷 ' + (L.evento ? 'Chiudi evento' : 'Evento') + '</button></div>') +
     (F.cat ? '<div class="lab">Sottocategoria</div><div class="chips">' + subs.map(x => '<button class="chip' + (F.sub === x ? ' on' : '') + '" data-f="sub" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
       (F.sub === NUOVA ? '<input class="fld" id="fSubN" style="margin-top:8px" placeholder="Nome della nuova sottocategoria" value="' + esc(F.subNuova) + '">' : '') : '') +
+    (F.tipo === 'Uscita' && L.buoni && !F.mod && F.rip === 'Mai' && BUONI_CAT.includes(pulisci(F.cat)) ? campoBuoniHTML('f', F.buoni) : '') +
     (isDet ? '<div class="lab">Detraibile 730?</div><div class="seg3">' + ['Sì','No'].map(v => '<button data-f="det" data-v="' + v + '" class="' + (F.det === v ? 'on' : '') + '">' + v + '</button>').join('') + '</div>' : '') +
     '<div class="lab">Nota</div><input class="fld" id="fNota" placeholder="Facoltativa" value="' + esc(F.nota) + '" autocomplete="off">' +
     (note.length ? '<div class="chips" style="margin-top:8px">' + note.map(x => '<button class="chip" data-f="nota" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
@@ -1094,14 +1158,15 @@ function leggiCampi(){
   const v = id => { const el = $(id); return el ? el.value : null; };
   if (v('#fImp') !== null) F.imp = v('#fImp'); if (v('#fNota') !== null) F.nota = v('#fNota'); if (v('#fData')) F.data = v('#fData');
   if (v('#fRip') !== null) F.rip = v('#fRip'); if (v('#fFine') !== null) F.fine = v('#fFine');
-  if (v('#fCatN') !== null) F.catNuova = v('#fCatN'); if (v('#fSubN') !== null) F.subNuova = v('#fSubN');
+  if (v('#fBuoni') !== null) F.buoni = v('#fBuoni'); if (v('#fCatN') !== null) F.catNuova = v('#fCatN'); if (v('#fSubN') !== null) F.subNuova = v('#fSubN');
 }
-function aggiornaSalva(){ leggiCampi(); $('#btnSave').disabled = !(numero(F.imp) > 0 && F.cat && (F.cat !== NUOVA || F.catNuova.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(F.data)); }
+function aggiornaSalva(){ leggiCampi(); const okB = controllaBuoni('f', numero(F.imp), F.buoni, F.data); $('#btnSave').disabled = !(okB && numero(F.imp) > 0 && F.cat && (F.cat !== NUOVA || F.catNuova.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(F.data)); }
 function salvaNuovo(){
   leggiCampi(); if ($('#btnSave').disabled) return;
   const cat = F.cat === NUOVA ? F.catNuova.trim() : F.cat, sub = F.sub === NUOVA ? (F.subNuova.trim() || 'Generica') : F.sub;
   const r = { id:nuovoId(), data:F.data, tipo:F.tipo, categoria:cat, sottocategoria:sub, importo:String(numero(F.imp)), perc:F.perc,
               nota:F.nota.trim().replace(/["\\]/g, ''), rip:F.rip, fine:F.rip === 'Mai' ? '' : (F.fine || ''), det:F.det, fonte:'PWA' };
+  if ($('#fBuoni') && F.data >= BUONI_DAL && numero(F.buoni) > 0) r.buoni = String(numero(F.buoni));
   if (F.mod) {                                                 // modifica ricorrenza: annulla le future e riparte con i nuovi dati
     const m = F.mod;
     S.righe = S.righe.filter(r => !(r.serie === m.serie && r.stato === 'Pianificata'));
@@ -1116,7 +1181,7 @@ function rapido(nome){
   if (!t) return;
   if ((L.prefImp || {})[nome]) {                              // senza importo fisso: precompila il modulo e chiede l'importo
     const m = JSON.parse(t), ic = (L[m.tipo] || []).find(c => pulisci(c) === m.categoria) || m.categoria;
-    F = Object.assign(nuovoF(), { tipo:m.tipo, perc:m.perc, cat:ic, sub:m.sottocategoria, nota:m.nota, imp:'' });
+    F = Object.assign(nuovoF(), { tipo:m.tipo, perc:m.perc, cat:ic, sub:m.sottocategoria, nota:m.nota, imp:'', buoni:m.buoni && m.buoni !== 'TUTTO' ? String(m.buoni).replace('.', ',') : '' });
     renderNuovo(); setTimeout(() => $('#fImp').focus(), 50); toast('Inserisci l\'importo e premi Salva'); return;
   }
   const m = JSON.parse(t), r = { pref:nome, id:nuovoId(), data:S.oggi, importo:'' };
@@ -1168,12 +1233,13 @@ function salvaEvento(){
 // ---------- modifica di una riga ----------
 let E = null;
 function apriModifica(id, ambitoPref){
-  const r = S.righe.find(x => x.id === id);
+  let r = S.righe.find(x => x.id === id);
+  if (r && r.auto) r = S.righe.find(x => x.id === r.origine);      // l'entrata dei buoni si modifica dalla sua spesa
   if (!r || !S.liste) return;
   const sr = r.serie && S.serie[r.serie];
   const tipo = r.tipo === 'Entrata' ? 'Entrata' : 'Uscita', L = S.liste;
   const catL = (L[tipo] || []).find(c => pulisci(c) === r.cat) || r.cat;
-  E = { r, tipo, imp:String(r.imp).replace('.', ','), cat:catL, sub:r.sub, data:r.data, nota:r.nota, perc:r.perc >= 1 ? '100% personale' : '50% familiare', det:r.det === 'SI' ? 'Sì' : r.det === 'NO' ? 'No' : '',
+  E = { r, tipo, imp:String(r.imp).replace('.', ','), buoni:r.buoni ? String(r.buoni).replace('.', ',') : '', cat:catL, sub:r.sub, data:r.data, nota:r.nota, perc:r.perc >= 1 ? '100% personale' : '50% familiare', det:r.det === 'SI' ? 'Sì' : r.det === 'NO' ? 'No' : '',
     ric: sr ? { freq:sr.freq, fine:sr.fine || '' } : null, ambitoPref: ambitoPref || '', step:'form' };
   renderModifica(); apri('#scrEdit');
 }
@@ -1194,6 +1260,7 @@ function renderModifica(){
     '<div class="lab">A tuo carico</div><div class="seg3">' + ['100% personale','50% familiare'].map(x => '<button data-e="perc" data-v="' + x + '" class="' + (E.perc === x ? 'on' : '') + '">' + x + '</button>').join('') + '</div>' +
     '<div class="row2"><div><div class="lab">Categoria</div><select class="fld" id="eCat">' + cats.map(c => '<option' + (c === E.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div>' +
     '<div><div class="lab">Sottocategoria</div><select class="fld" id="eSub">' + subs.map(c => '<option' + (c === E.sub ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select></div></div>' +
+    (r.tipo === 'Uscita' && !r.serie && L.buoni && (r.buoni || BUONI_CAT.includes(pulisci(E.cat))) ? campoBuoniHTML('e', E.buoni) : '') +
     (isDet ? '<div class="lab">Detraibile 730?</div><div class="seg3">' + ['Sì','No'].map(x => '<button data-e="det" data-v="' + x + '" class="' + (E.det === x ? 'on' : '') + '">' + x + '</button>').join('') + '</div>' : '') +
     '<div class="row2"><div><div class="lab">Data</div><input class="fld" type="date" id="eData" value="' + E.data + '"></div><div></div></div>' +
     '<div class="lab">Nota</div><input class="fld" id="eNota" value="' + esc(E.nota) + '" placeholder="Nessuna nota">' +
@@ -1204,8 +1271,10 @@ function renderModifica(){
     '<div class="lab" style="margin-top:26px">Annullare</div><button class="danger" data-act="del-one">Annulla questo movimento</button>' +
     (r.serie ? '<button class="danger" data-act="del-serie">Annulla questo e tutti i futuri della serie</button>' : '') +
     (r.evento ? '<div class="hint" style="margin-top:14px">🏷 Evento: ' + esc(r.evento) + '</div>' : '') + '</div>';
+  verificaE();
 }
-function leggiE(){ E.imp = $('#eImp').value; E.cat = $('#eCat').value; E.sub = $('#eSub').value; E.data = $('#eData').value; E.nota = $('#eNota').value;
+function verificaE(){ $('#btnEdit').disabled = !controllaBuoni('e', numero($('#eImp').value), $('#eBuoni') ? $('#eBuoni').value : '', $('#eData').value); }
+function leggiE(){ E.imp = $('#eImp').value; E.cat = $('#eCat').value; E.sub = $('#eSub').value; E.data = $('#eData').value; E.nota = $('#eNota').value; if ($('#eBuoni')) E.buoni = $('#eBuoni').value;
   if (E.ric && $('#eFreq')) { E.ric.nuovaFreq = $('#eFreq').value; E.ric.nuovaFine = $('#eFine').value; } }
 function salvaModifica(){
   leggiE();
@@ -1215,6 +1284,8 @@ function salvaModifica(){
   if (E.data !== r.data && /^\d{4}-\d{2}-\d{2}$/.test(E.data)) ed('data', E.data);
   if (E.nota.trim() !== r.nota) ed('nota', E.nota.trim().replace(/["\\]/g, '') || 'Nessuna nota');
   const p = E.perc.startsWith('100') ? 1 : 0.5; if (Math.abs(p - r.perc) > 0.001) ed('perc', E.perc);
+  const bu = !$('#eBuoni') ? r.buoni || 0 : E.data >= BUONI_DAL ? r2(numero(E.buoni)) : 0;
+  if (Math.abs(bu - (r.buoni || 0)) > 0.004) ed('buoni', String(bu));      // dopo l'importo: il server controlla che non lo superi
   const d = E.det === 'Sì' ? 'SI' : E.det === 'No' ? 'NO' : ''; if (d && d !== r.det) ed('det', E.det);
   if (E.ric) {                                                 // occorrenza di una serie: si sceglie l'ambito
     const campi = {};
@@ -1229,7 +1300,7 @@ function salvaModifica(){
   }
   chiudiSchermate();
   if (!out.length) { toast('Nessuna modifica'); return; }
-  Object.assign(r, { imp:numero(E.imp) || r.imp, cat:pulisci(E.cat), sub:E.sub, data:E.data, nota:E.nota.trim(), perc:p });
+  Object.assign(r, { imp:numero(E.imp) || r.imp, cat:pulisci(E.cat), sub:E.sub, data:E.data, nota:E.nota.trim(), perc:p, buoni:bu });
   render(); invia(out);
 }
 // ---------- modifica di una serie: scelta dell'ambito ----------
@@ -1287,12 +1358,14 @@ function apri(id){ $(id).classList.add('open'); }
 function chiudiSchermate(){ document.querySelectorAll('.screen.open').forEach(s => s.classList.remove('open')); $('#q').blur(); if (document.activeElement) document.activeElement.blur(); }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-ricmod],[data-stip],[data-anam],[data-acat],[data-act],[data-vista],[data-mode],[data-f],[data-e],[data-pref],[data-tab],[data-filtro],[data-tema],.row[data-id]');
+  const t = e.target.closest('[data-ricmod],[data-stip],[data-anam],[data-acat],[data-act],[data-vista],[data-mode],[data-f],[data-e],[data-pref],[data-netto],[data-buoni],[data-tab],[data-filtro],[data-tema],.row[data-id]');
   if (!t) { if (e.target.id === 'scrim') chiudiPicker(false); return; }
   if (t.dataset.ricmod !== undefined) { apriSerie(t.dataset.ricmod); return; }
   if (t.dataset.stip !== undefined) { S.apriStip = S.apriStip === t.dataset.stip ? '' : t.dataset.stip; render(); return; }
   if (t.dataset.anam !== undefined) { const i = Number(t.dataset.anam); S.anaM = S.anaM === i ? -1 : i; render(); return; }
   if (t.dataset.acat !== undefined) { S.anaCat = S.anaCat === t.dataset.acat ? '' : t.dataset.acat; render(); return; }
+  if (t.dataset.netto !== undefined) { S.netto = t.dataset.netto === '1'; salvaPref(); render(); return; }
+  if (t.dataset.buoni !== undefined) { const nuovo = !!t.closest('#newBody'); $(nuovo ? '#fBuoni' : '#eBuoni').value = t.dataset.buoni; if (nuovo) aggiornaSalva(); else verificaE(); return; }
   if (t.dataset.pref) { rapido(t.dataset.pref); return; }
   if (t.dataset.tab) { S.tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.filtro !== undefined) { S.filtro = t.dataset.filtro; S.limite = 400; if (t.dataset.gomov) { S.tab = 'mov'; window.scrollTo(0, 0); } render(); return; }
@@ -1349,6 +1422,7 @@ $('#selM').addEventListener('change', e => { pick.m = Number(e.target.value); })
 $('#q').addEventListener('input', () => { clearTimeout(qTimer); qLim = 200; qTimer = setTimeout(cerca, 150); });
 $('#newBody').addEventListener('input', () => { if (F) aggiornaSalva(); });
 $('#newBody').addEventListener('change', e => { if (F && (e.target.id === 'fRip')) { leggiCampi(); renderNuovo(); } });
+$('#editBody').addEventListener('input', () => { if (E && E.step === 'form') verificaE(); });
 $('#editBody').addEventListener('change', e => { if (E && e.target.id === 'eCat') { leggiE(); E.sub = 'Generica'; renderModifica(); } });
 window.addEventListener('online', () => invia());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.dati) { carica(false); if (coda().length) invia(); } });
