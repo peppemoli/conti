@@ -384,7 +384,7 @@ const S = {
   token: ls.get(K_TOKEN, ''),
   dati: null, righe: [], serie: {}, oggi: '', loading: false, errore: '',
   mode: pref.mode || 'mese', vista: pref.vista || 'mia', y: 0, m: 0, limite: 400,
-  tab: 'home', apriStip: '', anaM: -1, anaCat: '', filtro: '', nascondi: !!pref.nascondi, netto: !!pref.netto, tema: pref.tema || 'auto'
+  tab: 'home', apriStip: '', anaM: -1, anaCat: '', filtro: '', nascondi: !!pref.nascondi, netto: pref.netto !== false, tema: pref.tema || 'auto'
 };
 function salvaPref(){ ls.set(K_PREF, JSON.stringify({mode:S.mode, vista:S.vista, nascondi:S.nascondi, netto:S.netto, tema:S.tema})); }
 function applicaTema(){ const h = document.documentElement; if (S.tema === 'scuro' || S.tema === 'chiaro') h.setAttribute('data-tema', S.tema); else h.removeAttribute('data-tema'); }
@@ -427,7 +427,7 @@ const quantiBuoni = v => { const n = numBuoni(v); return n + (n === '1' ? ' buon
 function campoBuoniHTML(pre, val){
   const u = Number(S.liste.buoni), v = numero(val);
   return '<div id="' + pre + 'BoxB"><div class="lab" style="margin-top:18px">Di cui buoni pasto</div><label class="amtin bu"><input id="' + pre + 'Buoni" inputmode="decimal" placeholder="0,00" value="' + esc(val) + '" autocomplete="off"><span>€</span></label>' +
-    '<div class="chips" style="margin-top:8px">' + [0, 1, 2, 3, 4].map(n => '<button class="chip' + (Math.abs(v - n * u) < 0.005 ? ' on' : '') + '" data-buoni="' + (n ? String(n * u).replace('.', ',') : '') + '">' +
+    '<div class="scroll-x" style="margin-top:8px">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(n => '<button class="chip' + (Math.abs(v - n * u) < 0.005 ? ' on' : '') + '" data-buoni="' + (n ? String(n * u).replace('.', ',') : '') + '">' +
       (n ? n + ' · ' + String(n * u).replace('.', ',') + ' €' : 'Nessuno') + '</button>').join('') + '</div><div class="hint" id="' + pre + 'HintB"></div></div>';
 }
 /** Aggiorna il campo mentre si scrive; false se i buoni superano l'importo. */
