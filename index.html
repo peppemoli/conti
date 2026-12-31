@@ -403,10 +403,13 @@ function prepara(d){
 }
 // ---------- buoni pasto ----------
 // Una spesa pagata (anche solo in parte) con i buoni porta l'importo in r.buoni. L'entrata "Buoni pasto" è calcolata da lì
-// (stesso importo e stessa quota, riga "auto"): se la spesa cambia o si annulla, l'entrata la segue.
+// (stesso importo, sempre 100% tua, riga "auto"): se la spesa cambia o si annulla, l'entrata la segue.
 const BUONI_DAL = '2027-01-01', BUONI_CAT = ['Spesa', 'Bar e ristoranti'];
 let NETTO = false;                                            // true solo mentre si disegna una vista "al netto dei buoni"
-const conNetto = f => { NETTO = S.netto; try { return f(); } finally { NETTO = false; } };
+const conNetto = (f, si) => { const p = NETTO; NETTO = si === undefined ? S.netto : si; try { return f(); } finally { NETTO = p; } };
+// Negli elenchi l'entrata automatica non compare: ogni spesa mostra quanto hai pagato davvero, con i buoni indicati a parte,
+// così la somma delle righe torna con il totale del giorno e con il saldo.
+const pagato = r => conNetto(() => valore(r), true);
 const usoBuoni = r => r.cat === 'Spesa' ? 'Spesa' : r.sub === 'Mensa' ? 'Mensa' : 'Altro';
 function conEntrateBuoni(righe){
   if (!righe.some(r => r.auto || r.buoni > 0)) return righe;
@@ -415,15 +418,15 @@ function conEntrateBuoni(righe){
     if (r.auto) continue;
     out.push(r);
     if (r.buoni > 0) { const uso = usoBuoni(r);
-      out.push({ id:r.id + '#B', origine:r.id, auto:true, data:r.data, cat:'Buoni pasto', sub:uso, nota:'', imp:r.buoni, perc:r.perc, segno:1, stato:r.stato,
-        serie:'', sez:'Entrate', tipo:'Entrata', evento:r.evento, det:'', man:false, buoni:0, k:norm('buoni pasto ' + uso + ' ' + (r.evento || '')) }); }
+      out.push({ id:r.id + '#B', auto:true, data:r.data, cat:'Buoni pasto', sub:uso, nota:'', imp:r.buoni, perc:1, segno:1, stato:r.stato,
+        serie:'', sez:'Entrate', tipo:'Entrata', evento:r.evento, det:'', man:false, buoni:0, k:'' }); }
   }
   return out;
 }
 const haBuoni = (da, a) => S.righe.some(r => r.auto && r.data >= da && r.data <= a);
 const numBuoni = v => { const n = v / ((S.liste && S.liste.buoni) || 7); return n.toFixed(Math.abs(n - Math.round(n)) < 0.005 ? 0 : 1).replace('.', ','); };
 const quantiBuoni = v => { const n = numBuoni(v); return n + (n === '1' ? ' buono' : ' buoni'); };
-/** Campo "di cui buoni pasto" (pre = f nel nuovo movimento, e nella modifica). Compare solo se il server lo gestisce (v19). */
+/** Campo "di cui buoni pasto" (pre = f nel nuovo movimento, e nella modifica). Compare solo se il server lo gestisce (dalla v19). */
 function campoBuoniHTML(pre, val){
   const u = Number(S.liste.buoni), v = numero(val);
   return '<div id="' + pre + 'BoxB"><div class="lab" style="margin-top:18px">Di cui buoni pasto</div><label class="amtin bu"><input id="' + pre + 'Buoni" inputmode="decimal" placeholder="0,00" value="' + esc(val) + '" autocomplete="off"><span>€</span></label>' +
@@ -447,7 +450,9 @@ function controllaBuoni(pre, imp, val, data){
 // Dal 1/1/2027 la tua quota resta esatta (es. 9,115) e si arrotonda solo quello che si vede, totali compresi;
 // fino al 2026 la quota di ogni riga è arrotondata al centesimo, come registrata allora.
 const QUOTA_ESATTA_DAL = '2027-01-01';
-const valore = r => { const i = NETTO ? (r.auto ? 0 : r.imp - (r.buoni || 0)) : r.imp, v = (S.vista === 'mia' ? i * r.perc : i) * r.segno; return r.data >= QUOTA_ESATTA_DAL ? v : r2(v); };
+// I buoni sono sempre al 100% tuoi e fuori dalla divisione: 100 € al 50% con 56 € di buoni = 56 + 44 × 50% = 78 €, meno i 56 € di entrata = 22 €
+const importo = (r, mia) => { const b = r.buoni || 0; return mia ? (r.imp - b) * r.perc + b : r.imp; };
+const valore = r => { const v = NETTO && r.auto ? 0 : (importo(r, S.vista === 'mia') - (NETTO ? r.buoni || 0 : 0)) * r.segno; return r.data >= QUOTA_ESATTA_DAL ? v : r2(v); };
 const inPeriodo = r => S.mode === 'anno' ? r.data.startsWith(S.y + '-') : r.data.startsWith(S.y + '-' + String(S.m).padStart(2,'0') + '-');
 
 // ---------- dati ----------
@@ -484,7 +489,7 @@ const ICO = {
   sliders:'<svg viewBox="0 0 24 24"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="17.5" cy="18" r="2.2"/></svg>',
   esci:'<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>'
 };
-function icona(r){ if (r.auto) return ICONE['Buoni pasto']; return SUB_ICONE[r.sub] || ICONE[r.cat] || (r.segno > 0 ? '💶' : '🔹'); }
+function icona(r){ return SUB_ICONE[r.sub] || ICONE[r.cat] || (r.segno > 0 ? '💶' : '🔹'); }
 const pulisci = s => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 function aggiornaIcone(){                                   // icone scelte nel foglio Categorie (colonna J)
   if (!S.liste) return;
@@ -492,15 +497,15 @@ function aggiornaIcone(){                                   // icone scelte nel 
 }
 
 function rigaHTML(r){
-  const v = valore(r), alt = r2((S.vista === 'mia' ? r.imp : r.imp * r.perc) * r.segno);
+  const v = pagato(r), alt = r2(S.vista === 'mia' ? r.imp : (r.imp - (r.buoni || 0)) * r.perc);
   const fam = r.perc > 0 && r.perc < 1;
   const rep = r.serie && S.serie[r.serie] ? '<span class="rep">⟳ ' + esc(S.serie[r.serie].freq) + '</span>' : '';
-  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.buoni ? '🎟️ buoni ' + eur(r.buoni) : '', r.auto ? 'automatica' : '', r.man ? '✎ modificata' : '', r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
-  const s = fam ? '<div class="s num">' + (S.vista === 'mia' ? 'tot. ' : 'tua ') + eur(Math.abs(alt)).replace('−','') + '</div>' : '';
+  const t2 = [r.sub && r.sub !== 'Generica' ? esc(r.sub) : '', r.nota ? esc(r.nota) : '', rep, r.buoni ? '🎟️ buoni ' + eur(r.buoni) : '', r.man ? '✎ modificata' : '', r.evento ? '🏷 ' + esc(r.evento) : ''].filter(Boolean).join(' · ');
+  const s = fam || r.buoni ? '<div class="s num">' + (S.vista === 'mia' ? 'tot. ' : 'tua ') + eur(Math.abs(alt)).replace('−','') + '</div>' : '';
   return '<div class="row' + (r.stato === 'Pianificata' ? ' plan' : '') + '" data-id="' + esc(r.id) + '">' +
     '<div class="ico' + (r.segno > 0 ? ' in' : '') + '" aria-hidden="true">' + icona(r) + '</div>' +
     '<div class="txt"><div class="t1">' + esc(r.cat) + '</div>' + (t2 ? '<div class="t2">' + t2 + '</div>' : '') + '</div>' +
-    '<div class="amt"><div class="v num ' + (v < 0 ? 'neg' : 'pos') + '">' + eur(v) + '</div>' + s + '</div></div>';
+    '<div class="amt"><div class="v num ' + (v < 0 ? 'neg' : r2(v) ? 'pos' : '') + '">' + eur(v) + '</div>' + s + '</div></div>';
 }
 
 // Stipendio: Lordo e Trattenute dello stesso giorno diventano una sola riga "Stipendio" con il netto (tap = dettaglio).
@@ -530,14 +535,15 @@ function rigaStipHTML(x){
     '<div class="amt"><div class="v num ' + (net < 0 ? 'neg' : 'pos') + '">' + eur(net) + '</div><div class="s">' + (open ? '▴' : '▾') + ' dettaglio</div></div></div>' +
     (open ? '<div class="stipd">' + x.parti.slice().sort((p, q) => (SUB_LORDO[q.sub] ? 1 : 0) - (SUB_LORDO[p.sub] ? 1 : 0)).map(rigaHTML).join('') + '</div>' : '');   // prima il lordo
 }
-function listaHTML(righe, conAnno, limite){
+const listaHTML = (righe, conAnno, limite) => conNetto(() => listaCorpo(righe.filter(r => !r.auto), conAnno, limite), true);
+function listaCorpo(righe, conAnno, limite){
   if (!righe.length) return '';
   let h = '', giorno = '', mese = '', n = 0, buf = [];
   const flush = () => { if (!buf.length) return;
     const tot = r2(buf.reduce((a, r) => a + (r.stato === 'Pianificata' ? 0 : valore(r)), 0));
     const fut = buf.every(r => r.stato === 'Pianificata');
     h += '<div class="day' + (fut ? ' future' : '') + '"><span>' + esc(fmtData(giorno, conAnno)) + '</span>' +
-         (fut ? '<span class="tot">pianificato</span>' : '<span class="tot num ' + (tot < 0 ? 'neg' : 'pos') + '">' + eur(tot) + '</span>') + '</div>' +
+         (fut ? '<span class="tot">pianificato</span>' : '<span class="tot num ' + (tot < 0 ? 'neg' : tot ? 'pos' : '') + '">' + eur(tot) + '</span>') + '</div>' +
          '<div class="group">' + unisciStip(buf).map(x => x.stip ? rigaStipHTML(x) : rigaHTML(x)).join('') + '</div>';
     buf = []; };
   // lordo e trattenute dello stesso giorno contano come una riga sola e non vengono mai separati dal limite
@@ -615,8 +621,8 @@ function navHTML(){
 
 // Home: azioni rapide, ultimi movimenti, categorie rispetto all'anno scorso
 function homeHTML(){
-  const ult = S.righe.filter(r => r.stato !== 'Pianificata').slice(0, 40);   // il limite di 6 lo applica listaHTML, che tiene unite lordo e trattenute
-  const pros = S.righe.filter(r => r.stato === 'Pianificata').slice(-3).reverse();
+  const ult = S.righe.filter(r => !r.auto && r.stato !== 'Pianificata').slice(0, 40);   // il limite di 6 lo applica listaHTML, che tiene unite lordo e trattenute
+  const pros = S.righe.filter(r => !r.auto && r.stato === 'Pianificata').slice(-3).reverse();
   return (pros.length ? '<div class="sech"><b>In arrivo</b><span>non ancora nei totali</span></div>' + listaHTML(pros, null, 3) : '') +
     (ult.length ? '<div class="sech"><b>Ultimi movimenti</b><button data-tab="mov">Vedi tutti</button></div>' + listaHTML(ult, null, 6) : '') +
     conNetto(categorieHTML);
@@ -637,6 +643,8 @@ function categorieHTML(){
 // Movimenti: filtri e lista
 function filtra(rs){
   const f = S.filtro;
+  rs = rs.filter(r => !r.auto);
+  if (f === 'cat:Buoni pasto') return rs.filter(r => r.buoni > 0);      // da Analisi: le spese pagate con i buoni
   if (!f) return rs;
   if (f === 'ent') return rs.filter(isEnt);
   if (f === 'usc') return rs.filter(r => !isEnt(r));
@@ -644,7 +652,7 @@ function filtra(rs){
 }
 function chipsHTML(sel){
   const cnt = {};
-  sel.forEach(r => { if (r.stato !== 'Pianificata') cnt[r.cat] = (cnt[r.cat] || 0) + 1; });
+  sel.forEach(r => { if (!r.auto && r.stato !== 'Pianificata') cnt[r.cat] = (cnt[r.cat] || 0) + 1; });
   const cats = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 12);
   const c = (v, tx) => '<button class="chip' + (S.filtro === v ? ' on' : '') + '" data-filtro="' + esc(v) + '">' + esc(tx) + '</button>';
   return '<div class="scroll-x f">' + c('', 'Tutti') + c('ent', 'Entrate') + c('usc', 'Uscite') + cats.map(k => c('cat:' + k, (ICONE[k] ? ICONE[k] + ' ' : '') + k)).join('') + '</div>';
@@ -1019,8 +1027,8 @@ function cerca(){
   const q = norm($('#q').value.trim()), body = $('#searchBody');
   if (q.length < 2) { body.innerHTML = '<div class="empty">Scrivi almeno 2 lettere: cerco in note, categorie e sottocategorie, in tutti gli anni.</div>'; return; }
   const parole = q.split(/\s+/);
-  const ris = S.righe.filter(r => parole.every(p => r.k.includes(p)));
-  const tot = r2(ris.reduce((a, r) => a + (r.stato === 'Pianificata' ? 0 : valore(r)), 0));
+  const ris = S.righe.filter(r => !r.auto && parole.every(p => (r.k + (r.buoni ? ' buoni pasto' : '')).includes(p)));
+  const tot = r2(ris.reduce((a, r) => a + (r.stato === 'Pianificata' ? 0 : pagato(r)), 0));
   body.innerHTML = '<div class="sum"><span>' + ris.length + ' movimenti</span><span class="num ' + (tot < 0 ? 'neg' : 'pos') + '">' + eur(tot) + '</span></div>' +
     (ris.length ? listaHTML(ris, true, qLim) + (ris.length > qLim ? '<button class="more" data-act="qmore">Mostra altri ' + (ris.length - qLim) + '</button>' : '') : '<div class="empty">Nessun risultato.</div>');
 }
@@ -1233,8 +1241,7 @@ function salvaEvento(){
 // ---------- modifica di una riga ----------
 let E = null;
 function apriModifica(id, ambitoPref){
-  let r = S.righe.find(x => x.id === id);
-  if (r && r.auto) r = S.righe.find(x => x.id === r.origine);      // l'entrata dei buoni si modifica dalla sua spesa
+  const r = S.righe.find(x => x.id === id);
   if (!r || !S.liste) return;
   const sr = r.serie && S.serie[r.serie];
   const tipo = r.tipo === 'Entrata' ? 'Entrata' : 'Uscita', L = S.liste;
@@ -1251,7 +1258,7 @@ function renderModifica(){
   const subs = ['Generica'].concat(String((L.sub || {})[E.cat] || '').split('\n').filter(Boolean));
   if (subs.indexOf(E.sub) < 0) subs.push(E.sub);
   const isDet = (L.det || {})[E.cat + '|' + E.sub];
-  const v = valore(r);
+  const v = pagato(r);
   $('#editBody').innerHTML = '<div class="form">' +
     '<div class="row" style="padding:0 0 6px"><div class="ico' + (r.segno > 0 ? ' in' : '') + '">' + icona(r) + '</div><div class="txt"><div class="t1">' + esc(r.cat) + '</div><div class="t2">' +
     esc(fmtData(r.data, true)) + (r.stato === 'Pianificata' ? ' · pianificata' : '') + (r.serie ? ' · ⟳ ricorrenza' : '') + (r.tipo === 'Storno' ? ' · rimborso' : '') + '</div></div>' +
